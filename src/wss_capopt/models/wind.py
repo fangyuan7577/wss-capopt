@@ -301,8 +301,21 @@ def wind_power_output(
     """由轮毂高度风速计算风电场出力（MW）。
 
     空气密度修正：P = P_curve(v) * (rho / rho_std)。
+
+    物理约束：密度修正后出力不得超过程序额定功率，否则钳到额定。
+    真实机组在额定风速以上由变桨/发电机限功率，功率不随空气密度继续上升。
     """
     p = power_curve.power(wind_speed_at_hub) * n_turbines
+    rated_total = _curve_rated_power(power_curve) * n_turbines
     if density_correction:
         p = p * (np.asarray(air_density, dtype=float) / AIR_DENSITY_STANDARD)
-    return p
+    return np.clip(p, 0.0, rated_total)
+
+
+def _curve_rated_power(power_curve) -> float:
+    """取功率曲线的额定功率（通用 PowerCurve 有 rated_power_mw；查表曲线取全表最大值）。"""
+    rated = getattr(power_curve, "rated_power_mw", None)
+    if rated is not None:
+        return float(rated)
+    powers = np.asarray(getattr(power_curve, "powers", []), dtype=float)
+    return float(powers.max()) if powers.size else 0.0

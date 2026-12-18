@@ -11,7 +11,16 @@
 | 风切变对数律 | `models/wind.py::wind_shear_log_law` | `test_wind.py::test_wind_shear_log_law` |
 | 空气密度 ρ=p/(R·T) | `models/wind.py::air_density` | `test_wind.py::test_air_density_standard` |
 | 功率曲线三段式 | `models/wind.py::PowerCurve.power` | `test_wind.py::test_power_curve_regions` |
+| 密度修正后钳到额定功率（不超额定） | `models/wind.py::wind_power_output` | `test_data_sources.py::test_wind_output_not_exceed_capacity` |
 | Jensen 尾流亏损 | `models/wind.py::wake_deficit_jensen` | `test_wind.py::test_wake_deficit_decreases_with_distance` |
+
+## 真实气象（Open-Meteo）
+
+| 公式 / 规则 | 源码 | 测试 |
+|---|---|---|
+| 风速单位 km/h→m/s 换算 | `data_sources/openmeteo.py::_parse` | `test_data_sources.py::test_wind_unit_conversion_kmh_to_ms` |
+| 缺测线性插值 | `data_sources/openmeteo.py::_fill_missing_inplace` | `test_data_sources.py::test_missing_values_filled` |
+| 100m 风速外推轮毂（对数律） | `data_sources/openmeteo.py::wind_speed_to_hub` | `test_pipeline_real.py`（CF 区间校验） |
 
 ## 光伏
 

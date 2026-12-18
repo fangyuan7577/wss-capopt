@@ -135,3 +135,10 @@ def run_scenario(
         battery_mwh=battery_mwh,
         battery_power_mw=battery_power_mw,
     )
+
+
+def run_real_scenario(*args, **kwargs):
+    """真实气象版场景（惰性导入，避免硬依赖网络模块）。见 pipeline/real.py。"""
+    from .real import run_real_scenario as _impl
+
+    return _impl(*args, **kwargs)
