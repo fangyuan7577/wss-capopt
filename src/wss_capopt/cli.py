@@ -98,6 +98,21 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_real(args: argparse.Namespace) -> int:
+    from .pipeline.real import run_real_scenario
+
+    result = run_real_scenario(
+        wind_mw=args.wind, pv_mw=args.pv, battery_mwh=args.battery,
+        battery_power_mw=args.power,
+        latitude=args.lat, longitude=args.lon, year=args.year,
+        annual_load_mwh=args.load,
+    )
+    payload = result.summary()
+    payload["note"] = "真实气象(Open-Meteo)驱动；负荷为模板假设值"
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="wss-capopt", description="风光储容量规划与运行优化平台 CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -130,6 +145,17 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--load", type=float, default=200_000.0)
     o.add_argument("--days", type=int, default=4, help="代表日数量")
     o.set_defaults(func=cmd_optimize)
+
+    rr = sub.add_parser("real", help="真实气象(Open-Meteo)驱动的容量方案仿真")
+    rr.add_argument("--wind", type=float, default=150.0)
+    rr.add_argument("--pv", type=float, default=120.0)
+    rr.add_argument("--battery", type=float, default=100.0)
+    rr.add_argument("--power", type=float, default=50.0)
+    rr.add_argument("--lat", type=float, default=39.9, help="纬度（默认北京）")
+    rr.add_argument("--lon", type=float, default=116.4, help="经度（默认北京）")
+    rr.add_argument("--year", type=int, default=2024)
+    rr.add_argument("--load", type=float, default=400_000.0)
+    rr.set_defaults(func=cmd_real)
 
     return p
 
