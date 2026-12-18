@@ -58,6 +58,46 @@ def cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_optimize(args: argparse.Namespace) -> int:
+    from .optimization.joint_opt import build_representative_days, solve_joint_capacity_milp
+
+    # 先生成 1 年逐时单位出力与负荷
+    base = run_scenario(
+        wind_mw=100.0, pv_mw=100.0, battery_mwh=0.0, battery_power_mw=0.0,
+        mean_wind_speed=args.mean_wind, annual_load_mwh=args.load,
+    )
+    wind_unit = base.dispatch.wind_mw / 100.0
+    pv_unit = base.dispatch.pv_mw / 100.0
+    load = base.dispatch.load_mw
+    rep = build_representative_days(wind_unit, pv_unit, load, n_days=args.days, hours_per_day=24)
+
+    econ = EconomicParams(price_import=args.price_import, price_export=args.price_export)
+    out = solve_joint_capacity_milp(
+        wind_unit_by_day=rep["wind"], pv_unit_by_day=rep["pv"], load_by_day=rep["load"],
+        day_weights=rep["weights"],
+        wind_levels=_float_list(args.wind), pv_levels=_float_list(args.pv),
+        battery_levels=_float_list(args.battery),
+        econ=econ, export_limit_mw=args.export_limit,
+    )
+    payload = {
+        "status": out.status,
+        "wind_mw": out.wind_mw,
+        "pv_mw": out.pv_mw,
+        "battery_mwh": out.battery_mwh,
+        "battery_power_mw": out.battery_power_mw,
+        "capex_yuan": out.capex,
+        "annual_net_benefit_yuan": out.annual_net_benefit,
+        "annual_revenue_yuan": out.annual_revenue,
+        "annual_opex_yuan": out.annual_opex,
+        "annualized_capex_yuan": out.annualized_capex,
+        "crf": out.crf,
+        "curtailment_rate": out.curtailment_rate,
+        "self_sufficiency": out.self_sufficiency,
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="wss-capopt", description="风光储容量规划与运行优化平台 CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -78,6 +118,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--mean-wind", type=float, default=7.5)
     s.add_argument("--load", type=float, default=50_000.0)
     s.set_defaults(func=cmd_scan)
+
+    o = sub.add_parser("optimize", help="容量-运行联合优化（MILP，真 0-1 投资决策）")
+    o.add_argument("--wind", type=str, default="0,50,100,150,200", help="风电候选档位 (MW)")
+    o.add_argument("--pv", type=str, default="0,40,80,120,160", help="光伏候选档位 (MW)")
+    o.add_argument("--battery", type=str, default="0,50,100,150,200", help="储能候选档位 (MWh)")
+    o.add_argument("--export-limit", type=float, default=None, help="并网限额 (MW)，不填则不限")
+    o.add_argument("--price-import", type=float, default=0.65)
+    o.add_argument("--price-export", type=float, default=0.35)
+    o.add_argument("--mean-wind", type=float, default=7.5)
+    o.add_argument("--load", type=float, default=200_000.0)
+    o.add_argument("--days", type=int, default=4, help="代表日数量")
+    o.set_defaults(func=cmd_optimize)
 
     return p
 

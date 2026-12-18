@@ -37,3 +37,13 @@
 | IRR（二分法 NPV=0） | `economics/metrics.py::irr` | `test_economics.py::test_irr_known_case` |
 | 回收期（线性插值） | `economics/metrics.py::payback_period` | `test_economics.py::test_payback_period` |
 | LCOE | `economics/metrics.py::lcoe` | `test_economics.py::test_lcoe_positive` |
+
+## 优化（容量-运行联合 MILP）
+
+| 公式 / 规则 | 源码 | 测试 |
+|---|---|---|
+| 资本回收系数 CRF=r(1+r)^n/((1+r)^n−1) | `optimization/joint_opt.py::capital_recovery_factor` | `test_joint_opt.py::test_crf_zero_rate` / `test_crf_positive` |
+| 代表日压缩（段内平均 + 权重和=365） | `optimization/joint_opt.py::build_representative_days` | `test_joint_opt.py::test_build_representative_days` |
+| 功率平衡 gen+imp+dis = load+chg+exp+cur | `optimization/joint_opt.py::balance_rule` | `test_joint_opt.py::test_milp_energy_balance` |
+| SOC 演进 soc_t=soc_{t-1}+η·chg−dis/η（日循环） | `optimization/joint_opt.py::soc_rule` | `test_joint_opt.py::test_milp_soc_daily_cycle` |
+| 目标 max Σ_d w_d·(售电−购电) − opex·C − CRF·C | `optimization/joint_opt.py::obj_rule` | `test_joint_opt.py::test_milp_storage_arbitrage` |

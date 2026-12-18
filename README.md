@@ -28,7 +28,7 @@
 | **储能** | SOC、充放电效率、衰减、寿命、循环成本、需量管理、峰谷套利 | `models/storage.py` |
 | **经济** | LCOE、NPV、IRR、静态/动态回收期、现金流 | `economics/metrics.py` |
 | **运行调度** | 规则策略逐时能量平衡、弃电/自给率/自消纳统计 | `dispatch/` |
-| **优化配置** | 容量扫描（NPV 热力图）、Pyomo LP/MILP 经济调度 | `optimization/` |
+| **优化配置** | 容量扫描（NPV 热力图）、**容量-运行联合 MILP**（0-1 投资 + 代表日 + CRF 年化）、LP 经济调度 | `optimization/` |
 | **运行策略** | 规则 / MPC 滚动优化 / 两阶段随机规划，统一对比 | `strategies/` |
 | **不确定性** | 蒙特卡洛（风/光/荷/价）+ 敏感性龙卷风 | `uncertainty/` |
 | **可视化** | 容量热力图、逐时能量流、收益瀑布、弃电统计、Streamlit 看板 | `viz/` |
@@ -49,10 +49,14 @@ pip install -e ".[full,viz,dev]"
 # 3) 跑一个容量方案
 python -m wss_capopt.cli run --wind 100 --pv 80 --battery 100 --power 50
 
-# 4) 容量扫描
+# 4) 容量扫描（规则策略下的网格最优）
 python -m wss_capopt.cli scan --wind 0,50,100,150 --pv 0,40,80,120 --battery 0,100,200
 
-# 5) 启动交互看板
+# 5) 容量-运行联合优化（MILP，真 0-1 投资决策 + 代表日 + CRF 年化）
+python -m wss_capopt.cli optimize --wind 0,50,100,150,200 --pv 0,40,80,120,160 \
+    --battery 0,50,100,200 --export-limit 80 --load 300000
+
+# 6) 启动交互看板
 streamlit run src/wss_capopt/viz/dashboard.py
 ```
 
@@ -94,8 +98,11 @@ wss-capopt/
 - **单位**：功率 MW、能量 MWh、时间步 1h；电价元/kWh。
 - **合成数据**：`pipeline.run_scenario` 默认用合成气象/负荷做演示，**不构成真实项目依据**；
   接入真实气象请用 pvlib / windpowerlib / 实测数据替换。
-- **待完善**：MPC 与两阶段随机目前是可运行基线（退回规则调度），
-  MILP 已实现单时段 LP 经济调度，后续接入滚动窗口与 0-1 投资变量。
+- **优化口径**：`cli optimize` 使用容量-运行联合 MILP——风光储各候选档位用 0-1 变量选择，
+  全年压缩为若干代表日（默认 4 季 × 24h）加权到 365 天，投资用资本回收系数 CRF 年化。
+  目标函数为"年净收益（售电−购电−运维−年化投资）"最大。
+- **待完善**：MPC 与两阶段随机目前仍是可运行基线（退回规则调度），尚未接入真实求解。
+  LCOE/IRR 仍为简化口径（不含融资/税盾/逆变器更换）。
 
 ---
 
@@ -104,7 +111,7 @@ wss-capopt/
 - [x] 核心物理模型 + 经济指标 + 规则调度
 - [x] 容量扫描 + 热力图 + Streamlit 看板骨架
 - [x] CI / Docker / 测试框架
-- [ ] MILP 容量-运行联合优化（含 0-1 投资决策）
+- [x] **容量-运行联合 MILP（真 0-1 投资决策 + 代表日 + CRF 年化）**
 - [ ] MPC 滚动优化真正接入求解器
 - [ ] 两阶段随机规划（场景生成 + 聚类 + 追索）
 - [ ] 与 PyPSA / SAM 算例对标验证
