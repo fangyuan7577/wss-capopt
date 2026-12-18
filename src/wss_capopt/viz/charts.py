@@ -1,0 +1,88 @@
+"""Plotly 图表（与看板解耦，可单独在 notebook / 测试中使用）."""
+from __future__ import annotations
+
+import numpy as np
+
+
+def _go():
+    import plotly.graph_objects as go
+
+    return go
+
+
+def capacity_heatmap(xs, ys, matrix, *, x_label="风电 (MW)", y_label="光伏 (MW)", title="容量扫描 NPV 热力图"):
+    """容量扫描热力图：给定 x/y 网格与 NPV 矩阵。"""
+    go = _go()
+    fig = go.Figure(
+        data=go.Heatmap(
+            z=matrix,
+            x=xs,
+            y=ys,
+            colorscale="Viridis",
+            colorbar=dict(title="NPV (元)"),
+        )
+    )
+    fig.update_layout(
+        title=title, xaxis_title=x_label, yaxis_title=y_label, template="plotly_white"
+    )
+    return fig
+
+
+def dispatch_profile(result, *, n_hours: int = 168, title="逐时能量流（前若干小时）"):
+    """逐时能量流堆叠图：风电 / 光伏 / 储能放电 / 购电 vs 负荷。"""
+    go = _go()
+    n = min(n_hours, len(result.hours))
+    t = result.hours[:n]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=t, y=result.wind_mw[:n], name="风电", stackgroup="gen"))
+    fig.add_trace(go.Scatter(x=t, y=result.pv_mw[:n], name="光伏", stackgroup="gen"))
+    fig.add_trace(
+        go.Scatter(x=t, y=result.battery_discharge_mw[:n], name="储能放电", stackgroup="gen")
+    )
+    fig.add_trace(go.Scatter(x=t, y=result.grid_import_mwh[:n], name="购电", stackgroup="gen"))
+    fig.add_trace(go.Scatter(x=t, y=result.load_mw[:n], name="负荷", line=dict(width=3, color="black")))
+    fig.update_layout(
+        title=title, xaxis_title="小时", yaxis_title="功率 (MW)", template="plotly_white"
+    )
+    return fig
+
+
+def revenue_waterfall(cashflow, title="收益瀑布图"):
+    """收益瀑布：初始投资 → 累计运营净收益 → NPV。"""
+    go = _go()
+    capex = cashflow.capex
+    op_sum = float(np.sum(cashflow.yearly_revenue - cashflow.yearly_opex))
+    fig = go.Figure(
+        go.Waterfall(
+            x=["初始投资", "运营净收益(累计)", "NPV"],
+            measure=["relative", "relative", "total"],
+            y=[-capex, op_sum, 0],
+            text=[f"{ -capex/1e4:.0f}万", f"{op_sum/1e4:.0f}万", f"{cashflow.npv/1e4:.0f}万"],
+        )
+    )
+    fig.update_layout(title=title, yaxis_title="金额 (元)", template="plotly_white")
+    return fig
+
+
+def curtailment_profile(result, *, n_hours: int = 168, title="弃电统计"):
+    """弃电逐时曲线。"""
+    go = _go()
+    n = min(n_hours, len(result.hours))
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=result.hours[:n], y=result.curtail_mwh[:n], name="弃电"))
+    fig.update_layout(title=title, xaxis_title="小时", yaxis_title="弃电 (MWh)", template="plotly_white")
+    return fig
+
+
+def tornado_chart(entries, title="敏感性龙卷风图"):
+    """龙卷风图：各参数对 NPV 的影响区间。"""
+    go = _go()
+    base = entries[0].base_value if entries else 0.0
+    names = [e.parameter for e in entries]
+    lows = [e.npv_low for e in entries]
+    highs = [e.npv_high for e in entries]
+    fig = go.Figure()
+    fig.add_trace(go.Bar(y=names, x=[l - base for l in lows], orientation="h", name="低值"))
+    fig.add_trace(go.Bar(y=names, x=[h - base for h in highs], orientation="h", name="高值"))
+    fig.update_layout(barmode="overlay", title=title, xaxis_title="NPV 变化 (元)", template="plotly_white")
+    return fig

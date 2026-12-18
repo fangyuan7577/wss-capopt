@@ -1,0 +1,171 @@
+"""容量优化：MILP 经济调度 + 容量扫描.
+
+    milp       基于 Pyomo 的线性规划容量/调度模型（储能充放电、上网/购电、弃电）
+    capacity_scan   给定候选容量网格，扫描后按 NPV/LCOE/自给率 选优
+
+设计意图：
+    * 用"代表日/代表场景"降低 MILP 规模（8760 直接进 MILP 很慢）
+    * 目标函数：max NPV（可切换 min LCOE / max 自给率）
+    * 若未安装 Pyomo 求解器，则退回"规则调度 + 网格扫描"作为对比基线
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from itertools import product
+
+import numpy as np
+
+from ..config import BatterySpec, EconomicParams, RunConfig
+from ..economics.metrics import compute_cashflow
+from ..dispatch.rules import simulate_rule_dispatch, dispatch_revenue
+
+
+@dataclass
+class CapacityPoint:
+    """一个候选容量方案及其评估结果。"""
+
+    wind_mw: float
+    pv_mw: float
+    battery_mwh: float
+    battery_power_mw: float
+    npv: float
+    irr: float
+    lcoe: float
+    curtailment_rate: float
+    self_sufficiency: float
+    annual_gen_mwh: float
+
+
+@dataclass
+class ScanResult:
+    points: list[CapacityPoint] = field(default_factory=list)
+
+    def best_by(self, key: str = "npv") -> CapacityPoint:
+        if not self.points:
+            raise ValueError("扫描结果为空")
+        return max(self.points, key=lambda p: getattr(p, key))
+
+    def to_matrix(self, x_key: str = "wind_mw", y_key: str = "pv_mw", value: str = "npv"):
+        """把扫描结果整理成热力图矩阵（x × y 的 value）。"""
+        xs = sorted({getattr(p, x_key) for p in self.points})
+        ys = sorted({getattr(p, y_key) for p in self.points})
+        m = np.full((len(ys), len(xs)), np.nan)
+        xi = {v: i for i, v in enumerate(xs)}
+        yi = {v: i for i, v in enumerate(ys)}
+        for p in self.points:
+            m[yi[getattr(p, y_key)], xi[getattr(p, x_key)]] = getattr(p, value)
+        return xs, ys, m
+
+
+def evaluate_capacity_point(
+    *,
+    wind_mw: float,
+    pv_mw: float,
+    battery_mwh: float,
+    battery_power_mw: float,
+    wind_unit_mw_series: np.ndarray,
+    pv_unit_mw_series: np.ndarray,
+    load_mw: np.ndarray,
+    econ: EconomicParams | None = None,
+    battery_spec: BatterySpec | None = None,
+    price_import: np.ndarray | float | None = None,
+    price_export: np.ndarray | float | None = None,
+) -> CapacityPoint:
+    """评估单个容量方案（用规则调度做运行仿真，再算经济指标）。"""
+    if econ is None:
+        econ = EconomicParams()
+    if battery_spec is None:
+        battery_spec = BatterySpec()
+    wind = wind_unit_mw_series * wind_mw
+    pv = pv_unit_mw_series * pv_mw
+
+    pi = econ.price_import if price_import is None else price_import
+    pe = econ.price_export if price_export is None else price_export
+
+    res = simulate_rule_dispatch(
+        wind_mw=wind,
+        pv_mw=pv,
+        load_mw=load_mw,
+        battery_capacity_mwh=battery_mwh,
+        battery_power_mw=battery_power_mw,
+        battery_spec=battery_spec,
+        price_import=pi,
+        price_export=pe,
+    )
+
+    capex = (
+        wind_mw * econ.capex_wind_per_mw
+        + pv_mw * econ.capex_pv_per_mw
+        + battery_mwh * econ.capex_storage_per_mwh
+        + battery_power_mw * econ.capex_storage_per_mw
+    )
+    yearly_net = dispatch_revenue(res, pi, pe)
+    opex = capex * econ.opex_fraction
+    life = econ.project_life_years
+    yearly_revenue = np.full(life, yearly_net)
+    yearly_opex = np.full(life, opex)
+    # 发电量逐年衰减（风/光 0.5%，储能 2%）——简化用整体衰减
+    annual_energy = np.array(
+        [res.annual_gen_mwh * (1.0 - 0.005) ** (y - 1) for y in range(1, life + 1)]
+    )
+
+    cf = compute_cashflow(
+        capex=capex,
+        yearly_revenue=yearly_revenue,
+        yearly_opex=yearly_opex,
+        annual_energy_mwh=annual_energy,
+        discount_rate=econ.discount_rate,
+        life_years=life,
+    )
+    return CapacityPoint(
+        wind_mw=wind_mw,
+        pv_mw=pv_mw,
+        battery_mwh=battery_mwh,
+        battery_power_mw=battery_power_mw,
+        npv=cf.npv,
+        irr=cf.irr,
+        lcoe=cf.lcoe,
+        curtailment_rate=res.curtailment_rate,
+        self_sufficiency=res.self_sufficiency,
+        annual_gen_mwh=res.annual_gen_mwh,
+    )
+
+
+def capacity_scan(
+    *,
+    wind_grid: list[float],
+    pv_grid: list[float],
+    battery_grid: list[float],
+    wind_unit_mw_series: np.ndarray,
+    pv_unit_mw_series: np.ndarray,
+    load_mw: np.ndarray,
+    econ: EconomicParams | None = None,
+    battery_power_ratio: float = 0.5,  # 储能功率 = 容量 × 该比例（h 的倒数）
+    battery_spec: BatterySpec | None = None,
+    price_import: np.ndarray | float | None = None,
+    price_export: np.ndarray | float | None = None,
+    progress: bool = False,
+) -> ScanResult:
+    """在 wind × pv × battery 三维网格上扫描容量方案。"""
+    if econ is None:
+        econ = EconomicParams()
+    result = ScanResult()
+    combos = list(product(wind_grid, pv_grid, battery_grid))
+    for i, (w, s, b) in enumerate(combos):
+        pt = evaluate_capacity_point(
+            wind_mw=w,
+            pv_mw=s,
+            battery_mwh=b,
+            battery_power_mw=b * battery_power_ratio,
+            wind_unit_mw_series=wind_unit_mw_series,
+            pv_unit_mw_series=pv_unit_mw_series,
+            load_mw=load_mw,
+            econ=econ,
+            battery_spec=battery_spec,
+            price_import=price_import,
+            price_export=price_export,
+        )
+        result.points.append(pt)
+        if progress and (i + 1) % 10 == 0:
+            print(f"  scanned {i + 1}/{len(combos)}")
+    return result

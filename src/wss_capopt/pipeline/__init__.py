@@ -1,0 +1,137 @@
+"""端到端编排：资源 → 出力 → 负荷 → 调度 → 经济 → 结果.
+
+``run_scenario`` 是平台的主入口，接受 RunConfig，串起各模块，
+输出一个 ``ScenarioResult`` 供看板 / 报告 / 测试使用。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..config import RunConfig
+from ..models import wind as wind_model
+from ..models import pv as pv_model
+from ..models import load as load_model
+from ..dispatch.rules import simulate_rule_dispatch, dispatch_revenue
+from ..dispatch.simulator import DispatchResult
+from ..economics.metrics import CashFlowResult, compute_cashflow
+
+
+@dataclass
+class ScenarioResult:
+    dispatch: DispatchResult
+    cashflow: CashFlowResult
+    wind_mw: float
+    pv_mw: float
+    battery_mwh: float
+    battery_power_mw: float
+
+    def summary(self) -> dict:
+        return {
+            "wind_mw": self.wind_mw,
+            "pv_mw": self.pv_mw,
+            "battery_mwh": self.battery_mwh,
+            "battery_power_mw": self.battery_power_mw,
+            "annual_gen_mwh": self.dispatch.annual_gen_mwh,
+            "curtailment_rate": self.dispatch.curtailment_rate,
+            "self_sufficiency": self.dispatch.self_sufficiency,
+            "npv": self.cashflow.npv,
+            "irr": self.cashflow.irr,
+            "lcoe": self.cashflow.lcoe,
+            "payback_years": self.cashflow.payback_years,
+        }
+
+
+def run_scenario(
+    *,
+    wind_mw: float,
+    pv_mw: float,
+    battery_mwh: float,
+    battery_power_mw: float,
+    config: RunConfig | None = None,
+    mean_wind_speed: float = 7.5,
+    latitude_deg: float = 30.0,
+    load_type: str = "industrial",
+    annual_load_mwh: float = 50_000.0,
+) -> ScenarioResult:
+    """跑一个给定容量的完整场景（演示数据为合成气象/负荷）。"""
+    if config is None:
+        config = RunConfig()
+    rng = np.random.default_rng(config.seed)
+    n = config.n_hours
+    day_of_year = (np.arange(n) // 24) % 365 + 1
+
+    # ---- 风电 ----
+    ws_base = wind_model.generate_wind_speed_series(n, mean_wind_speed, k=2.0, rng=rng)
+    ws_hub = wind_model.wind_shear_power_law(ws_base, h_ref=10.0, h_target=config.turbine.hub_height_m)
+    pc = wind_model.PowerCurve(
+        rated_power_mw=config.turbine.rated_power_mw,
+        cut_in_speed=config.turbine.cut_in_speed,
+        rated_speed=config.turbine.rated_speed,
+        cut_out_speed=config.turbine.cut_out_speed,
+    )
+    n_turbines = max(int(round(wind_mw / config.turbine.rated_power_mw)), 1)
+    wind_unit = wind_model.wind_power_output(
+        ws_hub, pc, n_turbines=1, air_density=1.225, density_correction=True
+    )
+    # 单机功率曲线输出 / 单机额定 = 每 MW 装机的归一化出力（0~1），
+    # 再乘以目标装机 wind_mw，得到整个风场的逐时 MW 出力（与光伏 pv_unit 口径一致）。
+    wind_unit_per_mw = wind_unit / config.turbine.rated_power_mw
+    wind_series = wind_unit_per_mw * wind_mw
+
+    # ---- 光伏 ----
+    ghi, ambient = pv_model.synthetic_ghi(n, day_of_year, latitude_deg, rng)
+    hours_local = (np.arange(n) % 24).astype(float)
+    alt, az = pv_model.solar_position(hours_local, latitude_deg, day_of_year)
+    poa = pv_model.poa_from_ghi_split(ghi, alt, config.pv.tilt_deg, config.pv.azimuth_deg, az)
+    tcell = pv_model.cell_temperature_noct(poa, ambient, config.pv.noct)
+    # 注意：capacity_mw=1.0 时，pv_power_output 返回逐时"单位出力系数"（0~1，
+    # 即每 MW 装机的出力），不是真实 MW，因此下面再乘以 pv_mw 得到场站出力。
+    pv_unit = pv_model.pv_power_output(poa, tcell, capacity_mw=1.0, spec=config.pv)
+
+    # ---- 负荷 ----
+    load_spec = load_model.LoadSpec(load_type=load_type, annual_energy_mwh=annual_load_mwh)
+    load_series = load_model.generate_load_series(n, load_spec, rng=rng)
+
+    # ---- 调度 ----
+    res = simulate_rule_dispatch(
+        wind_mw=wind_series,
+        pv_mw=pv_unit * pv_mw,
+        load_mw=load_series.values_mw,
+        battery_capacity_mwh=battery_mwh,
+        battery_power_mw=battery_power_mw,
+        battery_spec=config.battery,
+        price_import=config.economics.price_import,
+        price_export=config.economics.price_export,
+    )
+
+    # ---- 经济 ----
+    econ = config.economics
+    capex = (
+        wind_mw * econ.capex_wind_per_mw
+        + pv_mw * econ.capex_pv_per_mw
+        + battery_mwh * econ.capex_storage_per_mwh
+        + battery_power_mw * econ.capex_storage_per_mw
+    )
+    yearly_net = dispatch_revenue(res, econ.price_import, econ.price_export)
+    opex = capex * econ.opex_fraction
+    life = econ.project_life_years
+    annual_energy = np.array([res.annual_gen_mwh * (1 - 0.005) ** (y - 1) for y in range(1, life + 1)])
+    cf = compute_cashflow(
+        capex=capex,
+        yearly_revenue=np.full(life, yearly_net),
+        yearly_opex=np.full(life, opex),
+        annual_energy_mwh=annual_energy,
+        discount_rate=econ.discount_rate,
+        life_years=life,
+    )
+
+    return ScenarioResult(
+        dispatch=res,
+        cashflow=cf,
+        wind_mw=wind_mw,
+        pv_mw=pv_mw,
+        battery_mwh=battery_mwh,
+        battery_power_mw=battery_power_mw,
+    )

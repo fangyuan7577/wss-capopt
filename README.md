@@ -1,2 +1,117 @@
-# wss-capopt
-New flagship: Wind-Solar-Storage (WSS) integrated energy capacity planning &amp; operation optimization platform
+# ⚡ wss-capopt · 风光储综合能源容量规划与运行优化平台
+
+> **新旗舰项目**：不是"风电计算器"，而是 **规划 + 调度 + 经济 + 风险** 一体的迷你工业级工具。
+> 给定负荷与风光资源，求 **风光储最优容量/配比**，并比较 **运行策略收益**。
+
+[![CI](https://github.com/fangyuan7577/wss-capopt/actions/workflows/ci.yml/badge.svg)](https://github.com/fangyuan7577/wss-capopt/actions)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+---
+
+## 为什么值得做
+
+- 覆盖 **风电 + 光伏 + 储能 + 优化 + 市场**——新型电力系统与综合能源公司的核心词。
+- 有 **MILP / 随机优化**，不是纯公式拼装。
+- 可对标 **PyPSA / SAM / 教材算例**，具备验证闭环。
+- 与 **pv-calc** 模块可复用（光伏发电/温度/衰减/POA），不是从零造轮子。
+
+---
+
+## 功能地图
+
+| 模块 | 能力 | 代码位置 |
+|---|---|---|
+| **风电** | Weibull 风速、风切变（轮毂外推）、空气密度修正、厂商功率曲线、切出/切入/额定区、尾流（Jensen/Gaussian） | `models/wind.py` |
+| **光伏** | 发电、温度折损、衰减、POA 倾斜面转换、系统损耗 | `models/pv.py` |
+| **负荷** | 多类型模板、周末/节假日、CSV 导入、分时电价 | `models/load.py` |
+| **储能** | SOC、充放电效率、衰减、寿命、循环成本、需量管理、峰谷套利 | `models/storage.py` |
+| **经济** | LCOE、NPV、IRR、静态/动态回收期、现金流 | `economics/metrics.py` |
+| **运行调度** | 规则策略逐时能量平衡、弃电/自给率/自消纳统计 | `dispatch/` |
+| **优化配置** | 容量扫描（NPV 热力图）、Pyomo LP/MILP 经济调度 | `optimization/` |
+| **运行策略** | 规则 / MPC 滚动优化 / 两阶段随机规划，统一对比 | `strategies/` |
+| **不确定性** | 蒙特卡洛（风/光/荷/价）+ 敏感性龙卷风 | `uncertainty/` |
+| **可视化** | 容量热力图、逐时能量流、收益瀑布、弃电统计、Streamlit 看板 | `viz/` |
+
+---
+
+## 快速开始
+
+```bash
+# 1) 创建虚拟环境（Python 3.10+）
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+# source .venv/bin/activate     # Linux/macOS
+
+# 2) 安装（核心 / 完整优化 / 可视化 / 开发）
+pip install -e ".[full,viz,dev]"
+
+# 3) 跑一个容量方案
+python -m wss_capopt.cli run --wind 100 --pv 80 --battery 100 --power 50
+
+# 4) 容量扫描
+python -m wss_capopt.cli scan --wind 0,50,100,150 --pv 0,40,80,120 --battery 0,100,200
+
+# 5) 启动交互看板
+streamlit run src/wss_capopt/viz/dashboard.py
+```
+
+Docker：
+```bash
+docker build -t wss-capopt .
+docker run -p 8501:8501 wss-capopt
+```
+
+---
+
+## 目录结构
+
+```
+wss-capopt/
+├── src/wss_capopt/
+│   ├── config.py              # 物理常量 / 默认参数 / RunConfig
+│   ├── models/                # wind / pv / load / storage
+│   ├── economics/             # LCOE / NPV / IRR / 回收期
+│   ├── dispatch/              # 规则调度 + 逐时能量平衡
+│   ├── optimization/          # 容量扫描 + MILP
+│   ├── strategies/            # 规则 / MPC / 两阶段随机
+│   ├── uncertainty/           # 蒙特卡洛 / 敏感性
+│   ├── viz/                   # Plotly 图表 + Streamlit 看板
+│   ├── pipeline/              # 端到端编排
+│   └── cli.py                 # 命令行入口
+├── tests/                     # pytest 用例
+├── data/                      # 功率曲线 / 负荷样例
+├── Dockerfile
+├── pyproject.toml
+└── .github/workflows/ci.yml
+```
+
+---
+
+## 口径与假设（务必对齐）
+
+- **经济**：税前、全自有资金口径（不含融资/税盾/折旧），与 pv-calc 一致。
+- **单位**：功率 MW、能量 MWh、时间步 1h；电价元/kWh。
+- **合成数据**：`pipeline.run_scenario` 默认用合成气象/负荷做演示，**不构成真实项目依据**；
+  接入真实气象请用 pvlib / windpowerlib / 实测数据替换。
+- **待完善**：MPC 与两阶段随机目前是可运行基线（退回规则调度），
+  MILP 已实现单时段 LP 经济调度，后续接入滚动窗口与 0-1 投资变量。
+
+---
+
+## 路线图
+
+- [x] 核心物理模型 + 经济指标 + 规则调度
+- [x] 容量扫描 + 热力图 + Streamlit 看板骨架
+- [x] CI / Docker / 测试框架
+- [ ] MILP 容量-运行联合优化（含 0-1 投资决策）
+- [ ] MPC 滚动优化真正接入求解器
+- [ ] 两阶段随机规划（场景生成 + 聚类 + 追索）
+- [ ] 与 PyPSA / SAM 算例对标验证
+- [ ] 真实气象/负荷数据接入
+
+---
+
+## 许可
+
+MIT © fangyuan7577

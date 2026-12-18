@@ -1,0 +1,54 @@
+# 开发与架构说明
+
+## 分层设计
+
+```
+config (参数/常量)
+   │
+models (wind / pv / load / storage)   ← 纯函数/轻状态，可单独测试
+   │
+dispatch (规则调度 / 能量平衡)          ← 输入风光荷 + 容量 → DispatchResult
+   │
+economics (LCOE/NPV/IRR)              ← 输入现金流 → 指标
+   │
+optimization (容量扫描 / MILP)         ← 调用 dispatch + economics
+strategies (规则 / MPC / 随机)         ← 统一 DispatchStrategy 接口
+uncertainty (蒙特卡洛 / 敏感性)        ← 包裹任意评估函数
+   │
+viz (Plotly/Streamlit) · pipeline (端到端) · cli
+```
+
+## 关键数据契约
+
+- `DispatchResult`：逐时曲线 + 汇总指标（见 `dispatch/simulator.py`）。
+- `CapacityPoint`：一个容量方案 + NPV/IRR/LCOE/弃电率/自给率（见 `optimization/capacity_scan.py`）。
+- `CashFlowResult`：现金流与财务指标（见 `economics/metrics.py`）。
+
+## 单位约定
+
+| 量 | 单位 |
+|---|---|
+| 功率 | MW |
+| 能量 | MWh |
+| 时间步 | 1 h |
+| 电价 | 元/kWh |
+| 金额 | 元 |
+
+## 测试
+
+```bash
+pytest -q
+pytest -q --cov=wss_capopt --cov-report=term-missing
+```
+
+## 编码规范
+
+- 行宽 120（ruff）。
+- 模型层禁止依赖 UI；`viz` 只依赖 `plotly`，`dashboard` 只依赖 streamlit。
+- 新增物理公式请同步 `docs/FORMULAS.md` 与对应测试。
+
+## 后续扩展点
+
+- `optimization/milp.py`：加入 0-1 投资变量与滚动窗口 → 真正的容量-运行联合优化。
+- `strategies/__init__.py`：MPC 接入 `solve_dispatch_milp`。
+- `uncertainty`：场景生成用 K-means 聚类降维（scikit-learn）。

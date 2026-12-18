@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wss-capopt"
+version = "0.1.0"
+description = "风光储综合能源容量规划与运行优化平台 (Wind-Solar-Storage capacity planning & operation optimization)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "fangyuan7577" }]
+keywords = ["wind", "solar", "storage", "capacity-planning", "optimization", "LCOE", "MILP"]
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "scipy>=1.11",
+]
+
+[project.optional-dependencies]
+full = [
+    "pvlib",
+    "windpowerlib",
+    "pyomo>=6.7",
+    "highspy",
+    "scikit-learn>=1.4",
+]
+viz = ["streamlit", "plotly"]
+dev = ["pytest", "pytest-cov"]
+
+[project.scripts]
+wss-capopt = "wss_capopt.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+wss_capopt = ["../data/**/*.csv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
