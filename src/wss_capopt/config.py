@@ -12,7 +12,26 @@ from pathlib import Path
 # --------------------------------------------------------------------------- #
 PKG_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = PKG_DIR.parent.parent          # src/wss_capopt -> 项目根
-DATA_DIR = PROJECT_ROOT / "data"
+
+# 内置数据目录：pip 安装后只有包内 _data/ 存在；开发时两处都在。
+# 读取顺序由 `resolve_data_dir()` 决定（包内优先，回退仓库 data/）。
+_PKG_DATA_DIR = PKG_DIR / "_data"             # 随 wheel 分发
+_REPO_DATA_DIR = PROJECT_ROOT / "data"        # 开发时仓库副本
+
+
+def resolve_data_dir() -> Path:
+    """返回实际可用的数据根目录。
+
+    优先级：仓库根 `data/`（开发/源码场景，权威副本） > 包内 `_data/`（pip 安装场景）。
+    这样本地开发永远读 `data/`，不会误读到可能过期的包内副本；
+    pip 安装后仓库 data/ 不存在，自动回退到随包分发的 `_data/`。
+    """
+    if (_REPO_DATA_DIR / "loads").exists() or (_REPO_DATA_DIR / "power_curves").exists():
+        return _REPO_DATA_DIR
+    return _PKG_DATA_DIR
+
+
+DATA_DIR = resolve_data_dir()
 CURVE_DIR = DATA_DIR / "power_curves"
 LOAD_DIR = DATA_DIR / "loads"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"

@@ -1,0 +1,140 @@
+name: Release
+
+# 触发策略（与 pv-calc 一致：日常存代码不烧 CI 时长）
+#   - push 到 main / PR  → 只跑测试（见 ci.yml）
+#   - push 标签 v*       → 测试 → 构建 sdist+wheel → 发布 GitHub Release（附产物与校验和）
+#   - 手动 workflow_dispatch → 可选：只刷新 Release 正文，或跑一次完整构建
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      refresh_release_body:
+        description: "只刷新 Release 正文，填 tag 名（如 v1.0.0）；留空则跑测试+构建"
+        required: false
+        default: ""
+
+jobs:
+  # 1) 测试网关：任何用例失败都不进入构建/发布（红线：test 未 success 绝不发版）
+  test:
+    if: github.event_name != 'workflow_dispatch' || inputs.refresh_release_body == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[full,dev]"
+      - name: Run tests
+        run: pytest -q
+
+  # 2) 构建 Python 包（sdist + wheel），上传为 artifact
+  build:
+    needs: test
+    if: >
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.refresh_release_body == '')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build tooling
+        run: |
+          python -m pip install --upgrade pip build
+
+      # 关键：src/wss_capopt/_data 不入库（由脚本生成），构建前必须先同步，
+      # 否则打出的 wheel 不含功率曲线/负荷样例，pip 安装后会读不到数据。
+      - name: Sync package data
+        run: python scripts/sync_package_data.py
+
+      - name: Build sdist and wheel
+        run: python -m build --outdir dist
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-packages
+          path: |
+            dist/*
+          if-no-files-found: error
+
+      - name: Publish to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          # 正文取 releases/<tag>.md（如 releases/v1.0.0.md）；文件不存在时 action 会告警并回退
+          body_path: releases/${{ github.ref_name }}.md
+          files: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+
+  # 3) 手动刷新 Release 正文（不重新构建）
+  #    场景：Release 已存在但正文为空/需更正。action-gh-release 对已存在 Release
+  #    会判 "metadata unchanged" 而跳过正文，故直接用 API PATCH。
+  refresh-body:
+    if: github.event_name == 'workflow_dispatch' && inputs.refresh_release_body != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update release body via API
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.refresh_release_body }}
+        run: |
+          set -euo pipefail
+          NOTE="releases/${TAG}.md"
+          if [ ! -f "$NOTE" ]; then
+            echo "::error::找不到 $NOTE"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          tag = os.environ["TAG"]
+          body = open(f"releases/{tag}.md", encoding="utf-8").read()
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          api = "https://api.github.com"
+
+          def call(url, method="GET", payload=None):
+              data = json.dumps(payload).encode() if payload is not None else None
+              req = urllib.request.Request(
+                  url, data=data, method=method,
+                  headers={"Authorization": f"token {token}",
+                           "Accept": "application/vnd.github+json",
+                           "User-Agent": "wss-capopt-workflow",
+                           "Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.loads(r.read().decode() or "{}")
+
+          rel = call(f"{api}/repos/{repo}/releases/tags/{tag}")
+          print(f"found release id={rel['id']} body_len={len(rel.get('body') or '')}")
+          updated = call(f"{api}/repos/{repo}/releases/{rel['id']}", "PATCH", {"body": body})
+          print(f"updated: body_len={len(updated.get('body') or '')}")
+          if len(updated.get("body") or "") < 100:
+              raise SystemExit("正文写入失败")
+          print("OK: release body updated")
+          PY

@@ -43,6 +43,20 @@
 
 ## 快速开始
 
+### 从 Release 安装（推荐，免源码）
+
+到 [Releases](https://github.com/fangyuan7577/wss-capopt/releases) 下载 `.whl` 或 `.tar.gz`：
+
+```bash
+pip install wss_capopt-1.0.0-py3-none-any.whl
+wss-capopt run --wind 100 --pv 80 --battery 100 --power 50
+```
+
+> 每个 Release 附 `SHA256SUMS.txt`，可用 `sha256sum -c SHA256SUMS.txt` 校验。
+> 功率曲线与负荷样例已随包分发（`wss_capopt/_data/`），安装后即可离线运行。
+
+### 从源码开发
+
 ```bash
 # 1) 创建虚拟环境（Python 3.10+）
 python -m venv .venv
@@ -95,16 +109,20 @@ wss-capopt/
 │   ├── strategies/            # 规则 / MPC / 两阶段随机
 │   ├── uncertainty/           # 蒙特卡洛 / 敏感性 / 场景生成
 │   ├── data_sources/          # Open-Meteo 气象 / OPSD 负荷
-│   ├── validation/            # 解析算例 / PyPSA 交叉校验
+│   ├── validation/            # 自洽校验 / PyPSA / SAM 对标接口
 │   ├── viz/                   # Plotly 图表 + Streamlit 看板
 │   ├── pipeline/              # 端到端编排
 │   └── cli.py                 # 命令行入口
 ├── examples/                  # 可直接运行的示例脚本（见 examples/README.md）
 ├── tests/                     # pytest 用例
-├── data/                      # 功率曲线 / 负荷样例
+├── data/                      # 功率曲线 / 负荷样例（构建时同步进包内 _data/）
+├── releases/                  # 各版本发版说明（Release 正文来源）
+├── scripts/                   # 辅助脚本（数据同步 / 桌面快捷方式 / OPSD 抓取）
 ├── Dockerfile
 ├── pyproject.toml
-└── .github/workflows/ci.yml
+└── .github/workflows/
+    ├── ci.yml                 # push/PR：跑测试 + lint
+    └── release.yml            # 推 v* 标签：测试 → 构建 sdist/wheel → 发 Release
 ```
 
 ---

@@ -20,6 +20,9 @@ examples/output/
 *.log
 .cache/
 
+# 包内数据副本（由 scripts/sync_package_data.py 生成，构建时再产出，不入库）
+src/wss_capopt/_data/
+
 # IDE
 .vscode/
 .idea/
