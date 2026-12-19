@@ -3,6 +3,7 @@
 > 本文件由 `python -m wss_capopt.validation.benchmark` 自动生成，请勿手改。
 
 - PyPSA 可用：是（v1.4.0）
+- windpowerlib 可用：是（v0.2.2）
 - 全部通过：✅ 是
 
 | 校验项 | 本项目 | 参考值 | 相对误差 | 结果 | 备注 |
@@ -20,6 +21,7 @@
 | PyPSA·充电(MWh) | 51.7771 | 51.7771 | 0.00e+00 | ✅ | ours vs pypsa |
 | PyPSA·放电(交流侧 MWh) | 60.5732 | 60.5732 | 1.17e-16 | ✅ | ours vs pypsa |
 | PyPSA·弃电(MWh) | 0.0000 | 0.0000 | — | ✅ | ours vs pypsa |
+| windpowerlib·功率曲线最大偏差(MW) | 0.0000 | 0.0000 | 6.94e-18 | ✅ | ours vs windpowerlib（同功率曲线，逐风速点） |
 
 ## 说明
 
@@ -27,4 +29,7 @@
 - **储能套利解析**：峰谷价差下的最优充放电时序与目标值，用闭式成本公式核对。
 - **PyPSA 交叉校验**：同一 48h 风光储算例（含并网限额与峰谷价差）分别用本项目 LP
   与 PyPSA（Link 充电 + Store 无损 + Link 放电的标准储能建模）求解，目标值与各电量对比。
+- **windpowerlib 交叉校验**：把同一条厂商功率曲线分别输入本项目 `TablePowerCurve` 与
+  windpowerlib，在 3~25 m/s 网格上逐点比较出力（统一折算到 MW，误差在机器精度量级）。
+  注：本项目另有 `PowerCurve`（过渡区为三次曲线拟合），与查表插值形状不同，不参与此项比较。
 - 放电量统一折算到**电网（交流）侧**后再比较。

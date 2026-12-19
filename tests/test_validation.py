@@ -52,6 +52,19 @@ def test_pypsa_crosscheck_objective():
     assert ours["curtail_mwh"] == pytest.approx(py["curtail_mwh"], abs=1e-6)
 
 
+def test_windpowerlib_crosscheck_table_curve():
+    """查表功率曲线应与 windpowerlib 一致（机器精度）。
+
+    注意比的必须是 TablePowerCurve（查表插值），不是 PowerCurve（三次曲线拟合），
+    后者与 windpowerlib 的插值方式本就不同。
+    """
+    pytest.importorskip("windpowerlib")
+    from wss_capopt.validation.benchmark import windpowerlib_crosscheck
+
+    r = windpowerlib_crosscheck()
+    assert r["max_abs_diff_mw"] < 1e-9, f"与 windpowerlib 偏差过大: {r['max_abs_diff_mw']}"
+
+
 def test_full_validation_report_passes():
     pytest.importorskip("pypsa")
     report = run_validation()

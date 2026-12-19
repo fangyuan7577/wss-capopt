@@ -70,6 +70,7 @@ def evaluate_capacity_point(
     battery_spec: BatterySpec | None = None,
     price_import: np.ndarray | float | None = None,
     price_export: np.ndarray | float | None = None,
+    include_environmental: bool = False,
 ) -> CapacityPoint:
     """评估单个容量方案（用规则调度做运行仿真，再算经济指标）。"""
     if econ is None:
@@ -100,6 +101,14 @@ def evaluate_capacity_point(
         + battery_power_mw * econ.capex_storage_per_mw
     )
     yearly_net = dispatch_revenue(res, pi, pe)
+    # 环境收益（默认不算；include_environmental=True 时按上网电量追加）
+    if include_environmental:
+        export_mwh = float(res.grid_export_mwh.sum())
+        env_per_mwh = (
+            econ.carbon_factor_kg_per_kwh * econ.carbon_price_per_ton
+            + econ.green_cert_price_per_mwh
+        )
+        yearly_net += env_per_mwh * export_mwh
     opex = capex * econ.opex_fraction
     life = econ.project_life_years
     yearly_revenue = np.full(life, yearly_net)
@@ -145,6 +154,7 @@ def capacity_scan(
     price_import: np.ndarray | float | None = None,
     price_export: np.ndarray | float | None = None,
     progress: bool = False,
+    include_environmental: bool = False,
 ) -> ScanResult:
     """在 wind × pv × battery 三维网格上扫描容量方案。"""
     if econ is None:
@@ -164,6 +174,7 @@ def capacity_scan(
             battery_spec=battery_spec,
             price_import=price_import,
             price_export=price_export,
+            include_environmental=include_environmental,
         )
         result.points.append(pt)
         if progress and (i + 1) % 10 == 0:

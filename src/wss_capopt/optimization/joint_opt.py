@@ -50,6 +50,9 @@ class JointOptResult:
     self_sufficiency: float
     status: str
     objective: float                 # 求解器目标值（= annual_net_benefit）
+    # 环境收益（仅当 include_environmental=True 时非零，默认 0）
+    annual_carbon_benefit: float = 0.0   # 碳减排收益（元/年）
+    annual_green_cert_benefit: float = 0.0  # 绿证收益（元/年）
     # 每个代表日的逐时调度（list，元素为 dict）
     dispatch_by_day: list[dict] = field(default_factory=list)
 
@@ -136,6 +139,7 @@ def solve_joint_capacity_milp(
     initial_soc_frac: float = 0.50,
     export_limit_mw: float | None = None,
     time_limit_s: float = 120.0,
+    include_environmental: bool = False,
 ) -> JointOptResult:
     """求解"风光储容量-运行"联合优化（MILP）。
 
@@ -147,6 +151,17 @@ def solve_joint_capacity_milp(
         Σ_d w_d Σ_t [pe·exp - pi·imp]
         - opex_fraction · capex
         - CRF · capex
+        + （可选，include_environmental=True）环境收益
+
+    include_environmental
+    ---------------------
+    默认 False —— 目标函数**不含**环境收益，保持既有口径不变。
+    置为 True 时追加两项（均按上网电量计，元/年）：
+        * 碳减排收益 = 上网电量(MWh) × 1000 × carbon_factor(kg/kWh) / 1000
+                        × carbon_price(元/吨)
+        * 绿证收益   = 上网电量(MWh) × green_cert_price(元/MWh)
+    注意：只对**上网电量**计环境收益（自用电量的减排收益归属用户侧，本模型不重复计入），
+    这是模型边界选择，已在 README 与 FORMULAS 中注明。
     """
     try:
         import pyomo.environ as pyo
@@ -177,6 +192,13 @@ def solve_joint_capacity_milp(
     capex_b = econ.capex_storage_per_mwh
     capex_bp = econ.capex_storage_per_mw
     opex_frac = econ.opex_fraction
+
+    # 环境收益单价（元/MWh，仅对上网电量计）
+    #   碳减排：carbon_factor kg/kWh × price 元/吨 => 元/kWh = factor/1000 × price
+    #           => 元/MWh = factor/1000 × price × 1000 = factor × price
+    carbon_per_mwh = econ.carbon_factor_kg_per_kwh * econ.carbon_price_per_ton   # 元/MWh
+    gc_per_mwh = econ.green_cert_price_per_mwh                                    # 元/MWh
+    env_per_mwh = (carbon_per_mwh + gc_per_mwh) if include_environmental else 0.0
 
     eta = np.sqrt(round_trip_efficiency)
 
@@ -246,13 +268,18 @@ def solve_joint_capacity_milp(
             )
             for d in m.D for t in m.H
         )
+        # 环境收益：仅对上网电量计（env_per_mwh=0 时该项为 0，等价于不加）
+        if env_per_mwh:
+            env = env_per_mwh * sum(day_weights[d] * m.exp[d, t] for d in m.D for t in m.H)
+        else:
+            env = 0.0
         capex = (
             capex_w * cap_wind
             + capex_p * cap_pv
             + capex_b * cap_bat
             + capex_bp * battery_power_ratio * cap_bat
         )
-        return operating - opex_frac * capex - crf * capex
+        return operating + env - opex_frac * capex - crf * capex
 
     m.obj = pyo.Objective(rule=obj_rule, sense=pyo.maximize)
 
@@ -288,6 +315,7 @@ def solve_joint_capacity_milp(
     total_cur = 0.0
     total_load = 0.0
     total_imp = 0.0
+    total_exp = 0.0
     total_rev = 0.0
     dispatch_by_day = []
     for d in range(D):
@@ -303,6 +331,7 @@ def solve_joint_capacity_milp(
         total_cur += wgt * day_cur.sum()
         total_load += wgt * load_by_day[d].sum()
         total_imp += wgt * day_imp.sum()
+        total_exp += wgt * day_exp.sum()
         total_rev += wgt * float(
             np.sum(pe_arr[d] * day_exp * 1e3 - pi_arr[d] * day_imp * 1e3)
         )
@@ -325,6 +354,9 @@ def solve_joint_capacity_milp(
     curtailment_rate = total_cur / total_gen if total_gen > 0 else 0.0
     self_sufficiency = 1.0 - total_imp / total_load if total_load > 0 else 0.0
     annual_net = pyo.value(m.obj)
+    # 环境收益明细（未开启时为 0，便于对账）
+    annual_carbon = carbon_per_mwh * total_exp if include_environmental else 0.0
+    annual_gc = gc_per_mwh * total_exp if include_environmental else 0.0
 
     return JointOptResult(
         wind_mw=w_sel,
@@ -341,5 +373,7 @@ def solve_joint_capacity_milp(
         self_sufficiency=self_sufficiency,
         status=status,
         objective=annual_net,
+        annual_carbon_benefit=annual_carbon,
+        annual_green_cert_benefit=annual_gc,
         dispatch_by_day=dispatch_by_day,
     )

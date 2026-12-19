@@ -72,6 +72,8 @@
 | 功率平衡 gen+imp+dis = load+chg+exp+cur | `optimization/joint_opt.py::balance_rule` | `test_joint_opt.py::test_milp_energy_balance` |
 | SOC 演进 soc_t=soc_{t-1}+η·chg−dis/η（日循环） | `optimization/joint_opt.py::soc_rule` | `test_joint_opt.py::test_milp_soc_daily_cycle` |
 | 目标 max Σ_d w_d·(售电−购电) − opex·C − CRF·C | `optimization/joint_opt.py::obj_rule` | `test_joint_opt.py::test_milp_storage_arbitrage` |
+| 环境收益（可选）= 上网电量 × (碳单价 + 绿证单价) | `optimization/joint_opt.py::obj_rule` | `test_environmental.py::test_env_on_adds_benefit_matching_breakdown` |
+| 碳单价 元/MWh = carbon_factor(kg/kWh) × carbon_price(元/吨) | `optimization/joint_opt.py` | `test_environmental.py::test_env_unit_price_formula` |
 
 ## 运行策略
 
