@@ -40,6 +40,10 @@ jobs:
       startsWith(github.ref, 'refs/tags/v') ||
       (github.event_name == 'workflow_dispatch' && inputs.refresh_release_body == '')
     runs-on: ubuntu-latest
+    # 关键：GITHUB_TOKEN 默认只读，创建 Release / 上传附件需要 contents: write。
+    # 缺这段会得到 403 "Resource not accessible by integration"。
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
