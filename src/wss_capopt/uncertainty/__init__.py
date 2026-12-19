@@ -1,7 +1,8 @@
-"""不确定性分析：蒙特卡洛 / 敏感性.
+"""不确定性分析：蒙特卡洛 / 敏感性 / 场景生成.
 
-    monte_carlo   抽样的风速 / 辐照 / 负荷 / 电价，得到 NPV/IRR 分布与 P10/P50/P90
-    sensitivity   单因素扰动 + 龙卷风图（tornado）数据
+    monte_carlo         抽样的风速 / 辐照 / 负荷 / 电价，得到 NPV/IRR 分布与 P10/P50/P90
+    sensitivity         单因素扰动 + 龙卷风图（tornado）数据
+    scenarios(子模块)   场景生成 + KMeans 场景缩减，供两阶段随机规划使用
 """
 from __future__ import annotations
 
@@ -10,6 +11,13 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..config import EconomicParams
+from .scenarios import (
+    ScenarioSet,
+    build_scenario_set,
+    generate_scenarios,
+    perturb_scenario,
+    reduce_scenarios,
+)
 
 
 @dataclass
@@ -114,3 +122,16 @@ def sensitivity_tornado(
         )
     entries.sort(key=lambda e: abs(e.npv_high - e.npv_low), reverse=True)
     return entries
+
+
+__all__ = [
+    "MonteCarloResult",
+    "TornadoEntry",
+    "monte_carlo",
+    "sensitivity_tornado",
+    "ScenarioSet",
+    "build_scenario_set",
+    "generate_scenarios",
+    "perturb_scenario",
+    "reduce_scenarios",
+]
