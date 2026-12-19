@@ -37,11 +37,17 @@ def run_real_scenario(
     load_type: str = "industrial",
     annual_load_mwh: float = 200_000.0,
     tilt_deg: float | None = None,
+    load_source: str = "template",
+    load_country: str = "DE",
 ) -> ScenarioResult:
-    """用真实气象跑一个容量方案。
+    """用真实气象（可选真实负荷）跑一个容量方案。
 
-    气象为 Open-Meteo 2024 年逐时再分析数据（本地缓存，离线可复现）。
-    负荷仍为模板（标注为假设值）。
+    气象为 Open-Meteo 逐时再分析数据（本地缓存，离线可复现）。
+
+    负荷来源 ``load_source``：
+        * ``"template"``（默认）—— 模板生成（假设值）
+        * ``"opsd"``           —— OPSD 真实逐时负荷（DE/FR，2019 年），
+                                 并按 ``annual_load_mwh`` 缩放到目标规模
     """
     if config is None:
         config = RunConfig()
@@ -54,14 +60,27 @@ def run_real_scenario(
     wind_series = wind_output_from_weather(ws, wind_mw, config.turbine)
     pv_series = pv_output_from_weather(ws, pv_mw, config.pv, tilt_deg=tilt_deg)
 
-    rng = np.random.default_rng(config.seed)
-    load_spec = LoadSpec(load_type=load_type, annual_energy_mwh=annual_load_mwh)
-    load_series = generate_load_series(n, load_spec, rng=rng)
+    if load_source == "opsd":
+        from ..data_sources.loads import load_opsd_sample, resample_to_hours
+
+        base = load_opsd_sample(load_country)
+        load_values = resample_to_hours(base, n).values_mw
+        # 缩放到目标年电量
+        if base.annual_energy_mwh > 0:
+            # resample 后按实际长度重新缩放到 annual_load_mwh
+            cur = load_values.sum()
+            if cur > 0:
+                load_values = load_values * (annual_load_mwh / cur)
+        load_mw = load_values
+    else:
+        rng = np.random.default_rng(config.seed)
+        load_spec = LoadSpec(load_type=load_type, annual_energy_mwh=annual_load_mwh)
+        load_mw = generate_load_series(n, load_spec, rng=rng).values_mw
 
     res = simulate_rule_dispatch(
         wind_mw=wind_series,
         pv_mw=pv_series,
-        load_mw=load_series.values_mw,
+        load_mw=load_mw,
         battery_capacity_mwh=battery_mwh,
         battery_power_mw=battery_power_mw,
         battery_spec=config.battery,

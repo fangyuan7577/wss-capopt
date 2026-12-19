@@ -106,9 +106,11 @@ def cmd_real(args: argparse.Namespace) -> int:
         battery_power_mw=args.power,
         latitude=args.lat, longitude=args.lon, year=args.year,
         annual_load_mwh=args.load,
+        load_source=args.load_source, load_country=args.load_country,
     )
     payload = result.summary()
-    payload["note"] = "真实气象(Open-Meteo)驱动；负荷为模板假设值"
+    src = "OPSD 真实负荷" if args.load_source == "opsd" else "模板假设负荷"
+    payload["note"] = f"真实气象(Open-Meteo) + {src}"
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 
@@ -155,6 +157,9 @@ def build_parser() -> argparse.ArgumentParser:
     rr.add_argument("--lon", type=float, default=116.4, help="经度（默认北京）")
     rr.add_argument("--year", type=int, default=2024)
     rr.add_argument("--load", type=float, default=400_000.0)
+    rr.add_argument("--load-source", choices=["template", "opsd"], default="template",
+                    help="负荷来源：template(模板) 或 opsd(OPSD 真实负荷)")
+    rr.add_argument("--load-country", choices=["DE", "FR"], default="DE")
     rr.set_defaults(func=cmd_real)
 
     return p
