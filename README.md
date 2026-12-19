@@ -65,6 +65,14 @@ python -m wss_capopt.cli optimize --wind 0,50,100,150,200 --pv 0,40,80,120,160 \
 streamlit run src/wss_capopt/viz/dashboard.py
 ```
 
+**想快速看效果，直接跑示例**（三个脚本，各自输出图表到 `examples/output/`）：
+```bash
+python examples/01_real_resource.py        # 真实气象 → 风光出力与容量因子
+python examples/02_capacity_optimization.py # 容量扫描热力图 + 联合 MILP 优化
+python examples/03_strategy_comparison.py   # 规则 / MPC / 两阶段随机 策略对比
+```
+详见 [`examples/README.md`](examples/README.md)。
+
 Docker：
 ```bash
 docker build -t wss-capopt .
@@ -80,14 +88,17 @@ wss-capopt/
 ├── src/wss_capopt/
 │   ├── config.py              # 物理常量 / 默认参数 / RunConfig
 │   ├── models/                # wind / pv / load / storage
-│   ├── economics/             # LCOE / NPV / IRR / 回收期
+│   ├── economics/             # LCOE / NPV / IRR / 回收期 / 融资与税务
 │   ├── dispatch/              # 规则调度 + 逐时能量平衡
 │   ├── optimization/          # 容量扫描 + MILP
 │   ├── strategies/            # 规则 / MPC / 两阶段随机
-│   ├── uncertainty/           # 蒙特卡洛 / 敏感性
+│   ├── uncertainty/           # 蒙特卡洛 / 敏感性 / 场景生成
+│   ├── data_sources/          # Open-Meteo 气象 / OPSD 负荷
+│   ├── validation/            # 解析算例 / PyPSA 交叉校验
 │   ├── viz/                   # Plotly 图表 + Streamlit 看板
 │   ├── pipeline/              # 端到端编排
 │   └── cli.py                 # 命令行入口
+├── examples/                  # 可直接运行的示例脚本（见 examples/README.md）
 ├── tests/                     # pytest 用例
 ├── data/                      # 功率曲线 / 负荷样例
 ├── Dockerfile
