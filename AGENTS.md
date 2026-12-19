@@ -49,6 +49,24 @@
 6. Windows 中文环境跑 Python 验证脚本时，**输出只用 ASCII 或先 `sys.stdout.reconfigure(encoding='utf-8')`**，避免 GBK 控制台的 `UnicodeEncodeError` 被误判成代码 bug。
 7. **禁止用 PowerShell 内联传中文参数**给 Python（如 `-c "print('中文')"`）；改用把脚本写入 `.py` 文件再执行。
 
+### 一之二补充：`.ps1` / `.bat` 脚本的编码（★ 同一坑踩过两次）
+
+> 真实事故（本项目，2026-12）：用 `write` 工具生成含中文的 `.ps1` / `.bat`，
+> 写出来是 **UTF-8 无 BOM**。Windows PowerShell 5.1 对无 BOM 的 `.ps1` 按 ANSI/GBK 解码，
+> 中文变乱码，**花括号被吞 → `Missing closing '}'` 解析错误**；`.bat` 同理，
+> cmd 按 GBK 解析后命令断裂（`'启动后...' 不是内部或外部命令`）。
+
+**写脚本文件的硬性规则**：
+
+| 文件类型 | 写法 | 原因 |
+|---|---|---|
+| 含中文的 `.ps1` | `[System.IO.File]::WriteAllText(p, text, (New-Object System.Text.UTF8Encoding($true)))` —— **必须带 BOM** | PS 5.1 无 BOM 按 ANSI 解码 |
+| `.bat` | **内容一律纯 ASCII**，用 `[System.Text.ASCIIEncoding]` 写 | cmd 的代码页不可控，中文极易断行 |
+| 需要中文提示 | 放进 `.ps1`（带 BOM）或由 Python 打印，不要放 `.bat` | 同上 |
+
+**验证方式**：写完必须**实际执行一次**脚本（不能只看文件存在），
+`.bat` 检查是否出现 `不是内部或外部命令`；`.ps1` 检查是否 ParseError。
+
 ---
 
 ## 二、验证纪律
