@@ -56,3 +56,21 @@
 | 功率平衡 gen+imp+dis = load+chg+exp+cur | `optimization/joint_opt.py::balance_rule` | `test_joint_opt.py::test_milp_energy_balance` |
 | SOC 演进 soc_t=soc_{t-1}+η·chg−dis/η（日循环） | `optimization/joint_opt.py::soc_rule` | `test_joint_opt.py::test_milp_soc_daily_cycle` |
 | 目标 max Σ_d w_d·(售电−购电) − opex·C − CRF·C | `optimization/joint_opt.py::obj_rule` | `test_joint_opt.py::test_milp_storage_arbitrage` |
+
+## 运行策略
+
+| 规则 / 算法 | 源码 | 测试 |
+|---|---|---|
+| MPC 滚动窗口（前视 H 步，执行前 step 步，再前移） | `strategies/__init__.py::MPCStrategy.run` | `test_strategies.py::test_mpc_beats_rule_under_tou` |
+| MPC 单节点能量平衡（净值法，含电网充电） | `strategies/__init__.py::MPCStrategy.run` | `test_strategies.py::test_mpc_energy_balance` |
+| 降级可见（求解失败 → 规则 + RuntimeWarning） | `strategies/__init__.py::MPCStrategy.run` | （行为测试：窗口全部成功时无警告） |
+| 两阶段随机：概率加权追索 | `strategies/__init__.py::TwoStageStochasticStrategy` | `test_strategies.py::test_two_stage_weights_and_output` |
+| 场景扰动（风/光/荷，风-光负相关） | `uncertainty/scenarios.py::perturb_scenario` | `test_scenarios.py::test_perturb_nonnegative_and_shape` |
+| KMeans 场景缩减（簇占比=权重） | `uncertainty/scenarios.py::reduce_scenarios` | `test_scenarios.py::test_reduce_scenarios_k` |
+
+## 真实负荷（OPSD）
+
+| 规则 | 源码 | 测试 |
+|---|---|---|
+| 读 OPSD 2019 DE/FR 逐时负荷 + 缺测插值 | `data_sources/loads.py::load_opsd_sample` | `test_loads_real.py::test_load_opsd_sample_de` |
+| 线性缩放到目标年电量 | `data_sources/loads.py::load_opsd_sample` | `test_loads_real.py::test_load_opsd_scale` |
