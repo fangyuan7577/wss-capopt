@@ -1,13 +1,18 @@
-﻿# make_dashboard_shortcut.ps1 -- create a desktop shortcut that launches the dashboard
-# Usage: powershell -ExecutionPolicy Bypass -File .\scripts\make_dashboard_shortcut.ps1
+﻿# make_dashboard_shortcut.ps1 -- 在桌面创建「wss-capopt 看板」快捷方式
+#
+# 设计原则（针对杀软/浏览器误报）：
+#   * 快捷方式直接指向 python.exe，不经过 powershell.exe
+#   * 不经过 PowerShell 中转（避免杀软误报）
+#
+# 用法：右键本文件 ->「使用 PowerShell 运行」
 $ErrorActionPreference = "Stop"
 
 $root     = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$launcher = Join-Path $root "scripts\launch_dashboard.ps1"
 $python   = Join-Path $root ".venv\Scripts\python.exe"
+$dash     = Join-Path $root "src\wss_capopt\viz\dashboard.py"
 $linkName = "wss-capopt 看板.lnk"
 
-foreach ($p in @($launcher, $python)) {
+foreach ($p in @($python, $dash)) {
     if (-not (Test-Path $p)) {
         Write-Host "Missing required file: $p" -ForegroundColor Red
         Write-Host "Create the venv and install deps first (see README)." -ForegroundColor Red
@@ -18,15 +23,17 @@ foreach ($p in @($launcher, $python)) {
 $desktop = [Environment]::GetFolderPath("Desktop")
 $lnkPath = Join-Path $desktop $linkName
 
+$args = '-m streamlit run "' + $dash + '" --server.port 8501 --server.headless false --browser.gatherUsageStats false'
+
 $shell = New-Object -ComObject WScript.Shell
 try {
     $s = $shell.CreateShortcut($lnkPath)
-    $s.TargetPath       = "powershell.exe"
-    $s.Arguments        = '-ExecutionPolicy Bypass -NoProfile -File "' + $launcher + '"'
+    $s.TargetPath       = $python
+    $s.Arguments        = $args
     $s.WorkingDirectory = $root
     $s.Description      = "wss-capopt dashboard (capacity planning / strategy / economics)"
     $s.WindowStyle      = 1
-    $s.IconLocation     = "$env:SystemRoot\System32\shell32.dll,14"
+    $s.IconLocation     = "$python,0"
     $s.Save()
 } finally {
     [Runtime.InteropServices.Marshal]::ReleaseComObject($shell) | Out-Null
@@ -34,4 +41,5 @@ try {
 
 Write-Host "Shortcut created:" -ForegroundColor Green
 Write-Host "  $lnkPath"
-Write-Host "  target: $launcher"
+Write-Host "  target : $python"
+Write-Host "  args   : $args"

@@ -67,6 +67,32 @@
 **验证方式**：写完必须**实际执行一次**脚本（不能只看文件存在），
 `.bat` 检查是否出现 `不是内部或外部命令`；`.ps1` 检查是否 ParseError。
 
+> 第二次踩坑记录（2026-12）：改用 BOM 修复后，又一次用 `write` 工具写 `.ps1`（中文快捷方式名），
+> 仍然是 UTF-8 无 BOM，结果快捷方式文件名变成 `wss-capopt 鐪嬫澘.lnk`。
+> **结论：`write` 工具写 `.ps1` 一律不可信，必须用 PowerShell + `UTF8Encoding($true)` 落盘，写完校验前三字节是 `EF BB BF`。**
+
+### 一之二补充二：桌面快捷方式不要触发杀软/浏览器误报（★）
+
+> 真实事故（本项目，2026-12）：Firefox 把桌面快捷方式判为病毒。
+> 根因是快捷方式参数里带 **`-ExecutionPolicy Bypass`**——这是杀软/浏览器下载保护的
+> 高敏感启发式特征（常见于恶意脚本投递）。
+
+**建快捷方式的硬性规则**：
+
+1. **TargetPath 直接指向 `python.exe`**（或目标程序的 exe），**不要经 `powershell.exe` / `cmd.exe` 中转**。
+2. **禁止使用 `-ExecutionPolicy Bypass`**。若确实需要跑 `.ps1`，让用户手动设置执行策略，
+   或改为把逻辑写成 `.bat`（纯 ASCII）/ 直接调 Python。
+3. 参数里不要出现 `-EncodedCommand`、`base64`、`downloadstring`、`iex`、`invoke-expression` 等关键字。
+4. 图标用目标 exe 自带（`"$python,0"`）或系统 `shell32.dll`，不要用来源不明的 `.ico`。
+5. 建完**实测一次**（跑测试类要看到退出码/结果，服务类要看到 health 通过）。
+
+**干净示例**（本项目 `scripts/make_dashboard_shortcut.ps1` 采用）：
+
+```powershell
+$s.TargetPath = "...\.venv\Scripts\python.exe"
+$s.Arguments  = '-m streamlit run "<dashboard.py>" --server.port 8501 --server.headless false'
+```
+
 ---
 
 ## 二、验证纪律
