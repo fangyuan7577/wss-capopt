@@ -32,9 +32,9 @@ from wss_capopt.viz import charts  # noqa: E402
 def main() -> None:
     import streamlit as st
 
-    st.set_page_config(page_title="风光储容量规划与运行优化平台", layout="wide")
-    st.title("⚡ 风光储综合能源容量规划与运行优化平台")
-    st.caption("规划 · 调度 · 经济 · 风险 —— 迷你工业级工具（演示数据）")
+    st.set_page_config(page_title="风光储容量规划与运行优化", layout="wide")
+    st.title("风光储综合能源容量规划与运行优化")
+    st.caption("容量规划 · 运行调度 · 经济评估（演示数据）")
 
     with st.sidebar:
         st.header("容量方案")
