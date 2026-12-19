@@ -26,9 +26,10 @@ class ScenarioResult:
     pv_mw: float
     battery_mwh: float
     battery_power_mw: float
+    finance: object | None = None   # Optional[economics.finance.FinanceResult]
 
     def summary(self) -> dict:
-        return {
+        out = {
             "wind_mw": self.wind_mw,
             "pv_mw": self.pv_mw,
             "battery_mwh": self.battery_mwh,
@@ -36,11 +37,26 @@ class ScenarioResult:
             "annual_gen_mwh": self.dispatch.annual_gen_mwh,
             "curtailment_rate": self.dispatch.curtailment_rate,
             "self_sufficiency": self.dispatch.self_sufficiency,
+            # 税前、全自有资金口径（默认，便于与 pv-calc 对齐）
             "npv": self.cashflow.npv,
             "irr": self.cashflow.irr,
             "lcoe": self.cashflow.lcoe,
             "payback_years": self.cashflow.payback_years,
         }
+        if self.finance is not None:
+            f = self.finance
+            out.update(
+                {
+                    "debt_ratio": (f.debt / (f.equity_investment + f.debt)) if (f.equity_investment + f.debt) > 0 else 0.0,
+                    "equity_investment": f.equity_investment,
+                    "debt": f.debt,
+                    "equity_npv": f.equity_npv,
+                    "equity_irr": f.equity_irr,
+                    "project_npv_after_tax": f.project_npv,
+                    "project_irr_after_tax": f.project_irr,
+                }
+            )
+        return out
 
 
 def run_scenario(
@@ -127,6 +143,24 @@ def run_scenario(
         life_years=life,
     )
 
+    # ---- 可选：融资/税务口径（仅当配置了杠杆或税率>0 才计算）----
+    fin = None
+    if getattr(config, "finance", None) is not None:
+        from ..economics.finance import compute_financed_cashflow
+
+        fcfg = config.finance
+        fin = compute_financed_cashflow(
+            capex=capex,
+            yearly_revenue=np.full(life, yearly_net),
+            yearly_opex=np.full(life, opex),
+            discount_rate=econ.discount_rate,
+            life_years=life,
+            debt_ratio=fcfg.get("debt_ratio", 0.0),
+            loan_rate=fcfg.get("loan_rate", 0.045),
+            loan_years=fcfg.get("loan_years", 15),
+            tax=fcfg.get("tax"),
+        )
+
     return ScenarioResult(
         dispatch=res,
         cashflow=cf,
@@ -134,6 +168,7 @@ def run_scenario(
         pv_mw=pv_mw,
         battery_mwh=battery_mwh,
         battery_power_mw=battery_power_mw,
+        finance=fin,
     )
 
 

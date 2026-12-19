@@ -113,3 +113,7 @@ class RunConfig:
     pv: PVSpec = field(default_factory=PVSpec)
     battery: BatterySpec = field(default_factory=BatterySpec)
     economics: EconomicParams = field(default_factory=EconomicParams)
+    # 可选：融资/税务配置。None 表示走"税前、全自有资金"默认口径。
+    # 形如 {"debt_ratio": 0.7, "loan_rate": 0.045, "loan_years": 15,
+    #       "tax": TaxParams(...)}；tax 省略时用 TaxParams() 默认值。
+    finance: dict | None = None

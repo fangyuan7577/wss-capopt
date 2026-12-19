@@ -47,6 +47,22 @@
 | 回收期（线性插值） | `economics/metrics.py::payback_period` | `test_economics.py::test_payback_period` |
 | LCOE | `economics/metrics.py::lcoe` | `test_economics.py::test_lcoe_positive` |
 
+## 融资与税务（economics/finance.py，可选扩展口径）
+
+> 默认口径仍是 metrics 的"税前、全自有资金"；以下为 `compute_financed_cashflow` 的实现依据。
+
+| 公式 | 源码 | 测试 |
+|---|---|---|
+| 等额本息年还款 A=P·r·(1+r)^n/((1+r)^n−1) | `economics/finance.py::annuity_payment` | `test_finance.py::test_annuity_payment_known_value` |
+| 摊还表：本金合计=P、末年余额=0、利息递减 | `economics/finance.py::build_loan_schedule` | `test_finance.py::test_loan_schedule_fully_amortized` / `test_loan_interest_decreasing` |
+| 直线折旧 capex/年限（前 n 年） | `economics/finance.py::straight_line_depreciation` | `test_finance.py::test_straight_line_depreciation` |
+| 股东应税=EBIT−折旧−利息；全投资应税=EBIT−折旧（不含利息） | `economics/finance.py::compute_financed_cashflow` | `test_finance.py::test_tax_with_interest_shield` / `test_project_tax_excludes_interest` |
+| 股东现金流=EBIT−利息−本金−所得税 | `economics/finance.py::compute_financed_cashflow` | `test_finance.py::test_debt_reduces_equity_investment` |
+| 杠杆放大权益 IRR（当项目收益率>贷款利率） | `economics/finance.py::compare_leverage` | `test_finance.py::test_leverage_boosts_equity_irr_when_project_positive` |
+
+**已知简化**：默认**不允许亏损结转**（应税利润为负的年份不缴税、也不退税）；
+折旧年限默认 20 年（短于 25 年寿命，符合常见税法）；股东口径与全投资口径沿用同一折现率以便对比。
+
 ## 优化（容量-运行联合 MILP）
 
 | 公式 / 规则 | 源码 | 测试 |

@@ -8,6 +8,7 @@
 功能：左侧调参（风电/光伏/储能容量、电价、折现率），右侧展示
     * 核心指标卡片（NPV / IRR / LCOE / 弃电率 / 自给率）
     * 逐时能量流
+    * 策略对比（规则 / MPC / 两阶段随机）
     * 容量扫描热力图
     * 收益瀑布 / 弃电统计
 """
@@ -48,9 +49,24 @@ def main() -> None:
         st.header("经济参数")
         discount = st.slider("折现率", 0.0, 0.15, 0.07, 0.005)
         price_export = st.number_input("上网电价 (元/kWh)", value=0.35, step=0.01)
+        st.header("融资（可选）")
+        enable_finance = st.checkbox("启用债务杠杆 + 所得税", value=False)
+        debt_ratio = st.slider("债务占比", 0.0, 0.9, 0.7, 0.05, disabled=not enable_finance)
+        loan_rate = st.slider("贷款利率", 0.0, 0.12, 0.045, 0.005, disabled=not enable_finance)
+        loan_years = st.slider("贷款年限", 5, 25, 15, 1, disabled=not enable_finance)
 
     econ = EconomicParams(discount_rate=discount, price_export=price_export)
-    cfg = RunConfig(economics=econ)
+    finance_cfg = None
+    if enable_finance:
+        from wss_capopt.economics.finance import TaxParams
+
+        finance_cfg = {
+            "debt_ratio": debt_ratio,
+            "loan_rate": loan_rate,
+            "loan_years": loan_years,
+            "tax": TaxParams(income_tax_rate=0.25, depreciation_years=20),
+        }
+    cfg = RunConfig(economics=econ, finance=finance_cfg)
 
     with st.spinner("仿真中…"):
         result = run_scenario(
@@ -66,12 +82,66 @@ def main() -> None:
     s = result.summary()
     c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("NPV", f"{s['npv']/1e4:,.0f} 万元")
-    c2.metric("IRR", f"{s['irr']*100:.2f} %")
+    c2.metric("IRR", f"{s['irr']*100:.2f} %" if np.isfinite(s["irr"]) else "—")
     c3.metric("LCOE", f"{s['lcoe']:.3f} 元/kWh")
     c4.metric("弃电率", f"{s['curtailment_rate']*100:.2f} %")
     c5.metric("自给率", f"{s['self_sufficiency']*100:.2f} %")
 
+    if enable_finance and "equity_irr" in s:
+        st.subheader("融资口径（股东视角）")
+        f1, f2, f3, f4 = st.columns(4)
+        f1.metric("股东投入", f"{s['equity_investment']/1e4:,.0f} 万元")
+        f2.metric("贷款额", f"{s['debt']/1e4:,.0f} 万元")
+        f3.metric("股东 NPV", f"{s['equity_npv']/1e4:,.0f} 万元")
+        f4.metric(
+            "股东 IRR",
+            f"{s['equity_irr']*100:.2f} %" if np.isfinite(s["equity_irr"]) else "—",
+        )
+        st.caption("注：股东口径含债务本息与所得税；税前、全自有资金口径见上方卡片。")
+
     st.plotly_chart(charts.dispatch_profile(result.dispatch), use_container_width=True)
+
+    # ---- 策略对比 ----
+    st.subheader("运行策略对比")
+    if st.button("对比 规则 / MPC / 两阶段随机"):
+        from wss_capopt.strategies import MPCStrategy, RuleStrategy, TwoStageStochasticStrategy, compare_strategies
+        from wss_capopt.uncertainty import build_scenario_set
+
+        with st.spinner("策略对比计算中…"):
+            w = result.dispatch.wind_mw
+            p = result.dispatch.pv_mw
+            ld = result.dispatch.load_mw
+            ss = build_scenario_set(w, p, ld, n_scenarios=40, n_reduced=5, seed=7)
+            strategies = [
+                RuleStrategy(price_import=econ.price_import, price_export=econ.price_export),
+                MPCStrategy(price_import=econ.price_import, price_export=econ.price_export),
+                TwoStageStochasticStrategy(
+                    ss.scenarios,
+                    price_import=econ.price_import,
+                    price_export=econ.price_export,
+                    recourse=MPCStrategy(price_import=econ.price_import, price_export=econ.price_export),
+                ),
+            ]
+            cmp = compare_strategies(
+                wind_mw=w, pv_mw=p, load_mw=ld,
+                battery_capacity_mwh=battery_mwh, battery_power_mw=battery_power,
+                price_import=econ.price_import, price_export=econ.price_export,
+                strategies=strategies,
+            )
+        st.dataframe(
+            [
+                {
+                    "策略": c.name,
+                    "净收入(元)": round(c.annual_revenue, 0),
+                    "购电(MWh)": round(c.annual_import_mwh, 2),
+                    "上网(MWh)": round(c.annual_export_mwh, 2),
+                    "弃电(MWh)": round(c.annual_curtail_mwh, 2),
+                    "自给率": round(c.self_sufficiency, 4),
+                }
+                for c in cmp
+            ],
+            use_container_width=True,
+        )
 
     if st.button("运行容量扫描（风电×光伏）"):
         with st.spinner("扫描中…（约数十秒）"):
