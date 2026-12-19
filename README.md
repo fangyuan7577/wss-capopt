@@ -35,7 +35,8 @@
 | **运行策略** | **MPC 滚动优化（真接 MILP 求解器）** / 规则 / **两阶段随机规划（KMeans 场景缩减）**，统一对比 | `strategies/` |
 | **不确定性** | 蒙特卡洛（风/光/荷/价）+ 敏感性龙卷风 + 场景生成/缩减 | `uncertainty/` |
 | **可视化** | 容量热力图、逐时能量流、收益瀑布、弃电统计、策略对比、Streamlit 看板 | `viz/` |
-| **对标验证** | 解析算例（可手算）+ PyPSA 交叉校验 + windpowerlib 功率曲线校验 | `validation/` |
+| **对标验证** | 内部自洽校验（守恒/SOC/弃电率/口径一致性）+ 解析算例 + PyPSA 交叉校验 + windpowerlib 功率曲线校验 | `validation/` |
+| **SAM 对标** | ⚠️ **完整对标待补**（外部依赖，需 SAM 输出）；接口与字段清单已就绪 | `docs/SAM_BENCHMARK.md` |
 | **真实数据** | Open-Meteo 真实气象（GHI/温度/风速/风向）+ pvlib POA + OPSD 真实负荷 + 本地缓存 | `data_sources/` |
 
 ---
@@ -133,6 +134,16 @@ wss-capopt/
 - **环境收益（可选，默认关闭）**：`include_environmental=True` 时，优化目标追加
   "上网电量 ×（碳单价 + 绿证单价）"，碳单价 = 排放因子(kg/kWh) × 碳价(元/吨)。
   默认关闭以保持既有口径；只对**上网电量**计收益（自用部分的减排归属用户侧，不重复计入）。
+- **验证分层**：
+  1. **内部自洽校验**（`python -m wss_capopt.validation.self_check`）——
+     能量守恒 / SOC 边界 / 弃电率核对 / LCOE↔NPV↔IRR 口径一致性 / 固定容量规则策略手算基线。
+     见 [`docs/SELF_CHECK.md`](docs/SELF_CHECK.md)。**任何对外对标前，这层必须先全绿。**
+  2. **外部交叉校验**（PyPSA、windpowerlib）—— 见 [`docs/VALIDATION.md`](docs/VALIDATION.md)。
+  3. **SAM 对标 —— ⚠️ 完整对标待补**：属外部依赖，需 SAM 实际输出方可执行。
+     接口（`validation/sam_compare.py`，当前为明确抛 `NotImplementedError` 的占位）、
+     输入/输出字段清单与 CSV 模板见 [`docs/SAM_BENCHMARK.md`](docs/SAM_BENCHMARK.md)。
+     **对标范围仅限"固定容量 + 规则策略"的单场景对比**；不对 MPC / 两阶段随机做 SAM 对标
+     （SAM 无等价实现，硬比无意义）。
 
 ---
 
@@ -150,8 +161,9 @@ wss-capopt/
 - [x] **融资与税务建模**（债务杠杆 / 摊还 / 折旧税盾 / 所得税，可选口径）
 - [x] **环境收益接入优化目标**（碳减排 + 绿证，默认关闭）
 - [x] **windpowerlib 交叉校验**（查表功率曲线误差 7e-18）
+- [x] **内部自洽校验**（守恒 / SOC / 弃电率 / 口径一致性 / 规则基线，见 [`docs/SELF_CHECK.md`](docs/SELF_CHECK.md)）
 - [x] **看板支持策略对比与融资口径**
-- [ ] 与 SAM 等第三方算例对标
+- [ ] **SAM 对标 —— 完整对标待补**（外部依赖；接口与字段模板已就绪，见 [`docs/SAM_BENCHMARK.md`](docs/SAM_BENCHMARK.md)）
 
 ---
 

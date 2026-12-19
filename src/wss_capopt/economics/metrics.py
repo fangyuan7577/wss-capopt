@@ -91,8 +91,15 @@ def lcoe(
     """平准化度电成本（元/kWh）。
 
     LCOE = Σ (Capex_t + Opex_t)/(1+r)^t / Σ Energy_t/(1+r)^t
+
+    折现期与 ``compute_cashflow`` / ``_npv`` **保持一致**：t=0 是投资年
+    （仅 capex、无运维无发电），运营年为 t=1..n。因此运维与发电量按
+    (1+r)^1..(1+r)^n 折现，而 capex 不折现。
+
+    这样当电价恰好等于 LCOE 时，NPV 必然为 0、IRR 等于折现率，
+    三个指标口径自洽（见 validation/self_check.py）。
     """
-    years = np.arange(life_years)
+    years = np.arange(1, life_years + 1)          # t = 1..n，与现金流口径一致
     opex = np.broadcast_to(np.asarray(annual_opex, dtype=float), (life_years,)).copy()
     energy = np.broadcast_to(np.asarray(annual_energy_mwh, dtype=float), (life_years,)).copy()
     disc = (1.0 + discount_rate) ** years

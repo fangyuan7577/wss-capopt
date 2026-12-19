@@ -1,0 +1,13 @@
+timestamp_utc,wind_mw,pv_mw,load_mw,battery_charge_mw,battery_discharge_mw,soc,grid_import_mw,grid_export_mw,curtail_mw
+2024-01-01T00:00:00Z,,,,,,,,,
+2024-01-01T01:00:00Z,,,,,,,,,
+2024-01-01T02:00:00Z,,,,,,,,,
+2024-01-01T03:00:00Z,,,,,,,,,
+# 说明：本文件是 8760 行结构示例，仅列前 3 行示意。
+# 实际对标时由 SAM 导出 8760 行逐时结果，本项目侧用如下方式生成同结构：
+#   from wss_capopt.pipeline import run_scenario
+#   r = run_scenario(...)
+#   d = r.dispatch
+#   # 逐列取 d.wind_mw / d.pv_mw / d.load_mw / d.battery_charge_mw /
+#   #        d.battery_discharge_mw / d.soc / d.grid_import_mwh /
+#   #        d.grid_export_mwh / d.curtail_mwh

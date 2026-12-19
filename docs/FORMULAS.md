@@ -47,6 +47,22 @@
 | 回收期（线性插值） | `economics/metrics.py::payback_period` | `test_economics.py::test_payback_period` |
 | LCOE | `economics/metrics.py::lcoe` | `test_economics.py::test_lcoe_positive` |
 
+> ⚠ **LCOE 折现期约定（2026-12 修正）**：`lcoe()` 的运维/发电量按 **t=1..n** 折现，
+> 与 `compute_cashflow`/`_npv`（t=0 为投资年）保持一致。历史版本曾用 t=0..n-1，
+> 导致"电价=LCOE 时 NPV 应为 0"不成立（偏 6.5%），已修复。
+> 回归测试：`test_self_check.py::test_lcoe_uses_same_discount_period_as_cashflow`，
+> 自洽校验：`validation/self_check.py::check_lcoe_npv_irr_consistency`。
+
+## 内部自洽校验（validation/self_check.py）
+
+| 校验项 | 源码 | 测试 |
+|---|---|---|
+| 能量守恒（gen+购电+放电 = 负荷+充电+上网+弃电） | `validation/self_check.py::check_energy_conservation` | `test_self_check.py::test_energy_conservation_passes` |
+| SOC 边界 + 无储能时为 0 | `validation/self_check.py::check_soc_bounds` | `test_self_check.py::test_soc_bounds_passes` |
+| 弃电率两种算法一致 + 弃电量闭合 | `validation/self_check.py::check_curtailment_consistency` | `test_self_check.py::test_curtailment_consistency` |
+| 电价=LCOE ⇒ NPV=0 且 IRR=折现率 | `validation/self_check.py::check_lcoe_npv_irr_consistency` | `test_self_check.py::test_lcoe_npv_irr_consistency` |
+| 固定容量 + 规则策略手算基线（无储能 / 含储能） | `validation/self_check.py::fixed_capacity_*_baseline` | `test_self_check.py::test_fixed_capacity_rule_baseline` |
+
 ## 融资与税务（economics/finance.py，可选扩展口径）
 
 > 默认口径仍是 metrics 的"税前、全自有资金"；以下为 `compute_financed_cashflow` 的实现依据。
