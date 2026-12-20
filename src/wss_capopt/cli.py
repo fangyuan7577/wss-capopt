@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 
 from .config import EconomicParams, RunConfig
 from .optimization.capacity_scan import capacity_scan
@@ -16,6 +17,37 @@ from .pipeline import run_scenario
 
 def _float_list(s: str) -> list[float]:
     return [float(x) for x in s.split(",") if x.strip() != ""]
+
+
+def _pretty_summary(s: dict) -> str:
+    """把一个场景的指标排成人读摘要（保留 JSON 给脚本用，另加这块便于人看）。"""
+    def money(v):
+        return f"{v/1e4:,.1f} 万元" if abs(v) >= 1e4 else f"{v:,.0f} 元"
+
+    irr = s.get("irr")
+    irr_txt = f"{irr*100:.2f} %" if isinstance(irr, (int, float)) and abs(irr) < 1e6 else "—"
+    lines = [
+        "=" * 46,
+        "  容量方案与经济指标",
+        "=" * 46,
+        f"  风电 {s.get('wind_mw', 0):>8.1f} MW    光伏 {s.get('pv_mw', 0):>8.1f} MW",
+        f"  储能 {s.get('battery_mwh', 0):>8.1f} MWh  功率 {s.get('battery_power_mw', 0):>8.1f} MW",
+        "-" * 46,
+        f"  年发电量   {s.get('annual_gen_mwh', 0):>14,.0f} MWh",
+        f"  弃电率     {s.get('curtailment_rate', 0)*100:>13.2f} %",
+        f"  自给率     {s.get('self_sufficiency', 0)*100:>13.2f} %",
+    ]
+    if s.get("annual_unserved_mwh"):
+        lines.append(f"  失负荷     {s['annual_unserved_mwh']:>14,.1f} MWh（电网受电受限）")
+    lines += [
+        "-" * 46,
+        f"  NPV        {money(s.get('npv', 0)):>18}",
+        f"  IRR        {irr_txt:>18}",
+        f"  LCOE       {s.get('lcoe', 0):>15.4f} 元/kWh",
+        f"  回收期     {s.get('payback_years', 0):>15.2f} 年",
+        "=" * 46,
+    ]
+    return "\n".join(lines)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -30,7 +62,15 @@ def cmd_run(args: argparse.Namespace) -> int:
         export_limit_mw=args.export_limit,
         import_limit_mw=args.import_limit,
     )
-    print(json.dumps(result.summary(), ensure_ascii=False, indent=2))
+    summary = result.summary()
+    # 输出格式自适应：显式 --json 或输出被重定向(管道/测试捕获)时给 JSON（不破坏脚本契约）；
+    # 仅在交互式终端里给人读摘要。行为对程序完全一致，只改终端观感。
+    want_json = getattr(args, "json", False) or (not sys.stdout.isatty())
+    if want_json:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    else:
+        print(_pretty_summary(summary))
+        print("\n（如需机器可读 JSON，加 --json 或重定向输出）")
     return 0
 
 
@@ -212,8 +252,11 @@ def cmd_sam(args: argparse.Namespace) -> int:
             result = compare_with_ours(args.inputs, args.outputs)
         else:
             result = compare(args.inputs, args.outputs)
-    except (ValueError, FileNotFoundError) as exc:
-        print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
+    except FileNotFoundError as exc:
+        print(f"[错误] 找不到文件：{exc.filename or exc}；请检查路径，CSV 模板见 docs/sam/", file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        print(f"[对标失败] {exc}", file=sys.stderr)
         return 2
     print(result.to_markdown())
     if args.out:
@@ -235,6 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--load", type=float, default=50_000.0)
     r.add_argument("--export-limit", type=float, default=None, help="并网送出容量上限 (MW)，不填则不限")
     r.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)，不填则不限")
+    r.add_argument("--json", action="store_true", help="输出机器可读 JSON（默认输出人读摘要）")
     r.set_defaults(func=cmd_run)
 
     s = sub.add_parser("scan", help="容量扫描并给出最优方案")
@@ -319,7 +363,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except FileNotFoundError as exc:
+        # 文件不存在：给出人话提示 + 原始信息（不吞掉，便于定位）
+        print(f"[错误] 找不到文件：{exc.filename or exc}", file=sys.stderr)
+        print("       请检查路径是否正确；CSV 模板见 docs/sam/。", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\n[已取消]", file=sys.stderr)
+        return 130
+    except (ValueError, RuntimeError) as exc:
+        print(f"[错误] {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

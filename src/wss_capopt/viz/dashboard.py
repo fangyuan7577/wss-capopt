@@ -37,6 +37,27 @@ def main() -> None:
     st.title("风光储综合能源容量规划与运行优化")
     st.caption("容量规划 · 运行调度 · 经济评估（演示数据）")
 
+    # 缓存仿真：滑块微调时若关键参数未变则不重算（纯性能优化，不改结果）
+    @st.cache_data(show_spinner=False)
+    def _run(wind_mw, pv_mw, battery_mwh, battery_power, mean_wind, annual_load,
+             discount, price_export, finance_tuple):
+        econ = EconomicParams(discount_rate=discount, price_export=price_export)
+        finance_cfg = None
+        if finance_tuple is not None:
+            from wss_capopt.economics.finance import TaxParams
+
+            debt_ratio, loan_rate, loan_years = finance_tuple
+            finance_cfg = {
+                "debt_ratio": debt_ratio, "loan_rate": loan_rate, "loan_years": loan_years,
+                "tax": TaxParams(income_tax_rate=0.25, depreciation_years=20),
+            }
+        cfg = RunConfig(economics=econ, finance=finance_cfg)
+        return run_scenario(
+            wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
+            battery_power_mw=battery_power, config=cfg,
+            mean_wind_speed=mean_wind, annual_load_mwh=annual_load,
+        )
+
     with st.sidebar:
         st.header("容量方案")
         wind_mw = st.slider("风电容量 (MW)", 0.0, 300.0, 100.0, 5.0)
@@ -55,28 +76,12 @@ def main() -> None:
         loan_rate = st.slider("贷款利率", 0.0, 0.12, 0.045, 0.005, disabled=not enable_finance)
         loan_years = st.slider("贷款年限", 5, 25, 15, 1, disabled=not enable_finance)
 
+    finance_tuple = (debt_ratio, loan_rate, loan_years) if enable_finance else None
     econ = EconomicParams(discount_rate=discount, price_export=price_export)
-    finance_cfg = None
-    if enable_finance:
-        from wss_capopt.economics.finance import TaxParams
-
-        finance_cfg = {
-            "debt_ratio": debt_ratio,
-            "loan_rate": loan_rate,
-            "loan_years": loan_years,
-            "tax": TaxParams(income_tax_rate=0.25, depreciation_years=20),
-        }
-    cfg = RunConfig(economics=econ, finance=finance_cfg)
-
     with st.spinner("仿真中…"):
-        result = run_scenario(
-            wind_mw=wind_mw,
-            pv_mw=pv_mw,
-            battery_mwh=battery_mwh,
-            battery_power_mw=battery_power,
-            config=cfg,
-            mean_wind_speed=mean_wind,
-            annual_load_mwh=annual_load,
+        result = _run(
+            wind_mw, pv_mw, battery_mwh, battery_power, mean_wind, annual_load,
+            discount, price_export, finance_tuple,
         )
 
     s = result.summary()
@@ -99,10 +104,17 @@ def main() -> None:
         )
         st.caption("注：股东口径含债务本息与所得税；税前、全自有资金口径见上方卡片。")
 
-    st.plotly_chart(charts.dispatch_profile(result.dispatch), use_container_width=True)
+    st.plotly_chart(charts.dispatch_profile(result.dispatch), width='stretch')
 
     # ---- 策略对比 ----
     st.subheader("运行策略对比")
+    st.caption(
+        "MPC / 两阶段随机是逐窗口求解，在全年 8760h 上很慢。这里默认只对比**前 N 小时**"
+        "（代表性窗口，结果按该窗口口径对比，不是全年值）；要看全年请用命令行 `wss-capopt compare`。"
+    )
+    cmp_hours = st.select_slider(
+        "对比窗口时长（小时）", options=[168, 336, 720, 1440, 8760], value=720,
+    )
     if st.button("对比 规则 / MPC / 两阶段随机"):
         from wss_capopt.strategies import (
             MPCStrategy,
@@ -112,10 +124,11 @@ def main() -> None:
         )
         from wss_capopt.uncertainty import build_scenario_set
 
-        with st.spinner("策略对比计算中…"):
-            w = result.dispatch.wind_mw
-            p = result.dispatch.pv_mw
-            ld = result.dispatch.load_mw
+        with st.spinner(f"策略对比计算中（{cmp_hours}h 窗口）…"):
+            n = min(cmp_hours, len(result.dispatch.load_mw))
+            w = result.dispatch.wind_mw[:n]
+            p = result.dispatch.pv_mw[:n]
+            ld = result.dispatch.load_mw[:n]
             ss = build_scenario_set(w, p, ld, n_scenarios=40, n_reduced=5, seed=7)
             strategies = [
                 RuleStrategy(price_import=econ.price_import, price_export=econ.price_export),
@@ -145,14 +158,18 @@ def main() -> None:
                 }
                 for c in cmp
             ],
-            use_container_width=True,
+            width='stretch',
         )
 
+    # ---- 容量扫描 ----
+    scan_fine = st.checkbox("细网格（更慢：7×7 而非 5×5）", value=False, key="scan_fine")
     if st.button("运行容量扫描（风电×光伏）"):
-        with st.spinner("扫描中…（约数十秒）"):
+        wind_grid = [0, 50, 100, 150, 200, 250, 300] if scan_fine else [0, 50, 100, 150, 200]
+        pv_grid = [0, 40, 80, 120, 160, 200, 240] if scan_fine else [0, 40, 80, 120, 160]
+        with st.spinner(f"扫描中…（{len(wind_grid)}×{len(pv_grid)} 网格）"):
             scan = capacity_scan(
-                wind_grid=[0, 50, 100, 150, 200],
-                pv_grid=[0, 40, 80, 120, 160],
+                wind_grid=wind_grid,
+                pv_grid=pv_grid,
                 battery_grid=[battery_mwh],
                 wind_unit_mw_series=result.dispatch.wind_mw / max(wind_mw, 1e-9),
                 pv_unit_mw_series=result.dispatch.pv_mw / max(pv_mw, 1e-9),
@@ -160,7 +177,13 @@ def main() -> None:
                 econ=econ,
             )
         xs, ys, m = scan.to_matrix("wind_mw", "pv_mw", "npv")
-        st.plotly_chart(charts.capacity_heatmap(xs, ys, m), use_container_width=True)
+        st.plotly_chart(charts.capacity_heatmap(xs, ys, m), width='stretch')
+        best = scan.best_by("npv")
+        st.success(
+            f"最优（NPV 最高）：风电 {best.wind_mw:.0f} MW · 光伏 {best.pv_mw:.0f} MW · "
+            f"储能 {best.battery_mwh:.0f} MWh → NPV {best.npv/1e4:,.0f} 万元，"
+            f"LCOE {best.lcoe:.3f} 元/kWh"
+        )
 
     # ---- SAM 对标（用户上传自己的 SAM 数据）----
     st.divider()
