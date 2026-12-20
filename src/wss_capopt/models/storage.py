@@ -1,9 +1,13 @@
-"""储能模型：SOC 演进、充放电效率、衰减、循环成本、需量管理、峰谷套利.
+"""储能模型：SOC 演进、充放电效率、年衰减、需量电费估算.
 
-提供两类接口：
+提供：
     BatterySpec (见 config)     —— 参数
     BatterySimulator            —— 逐时状态机仿真（规则调度用）
-    battery_life_degradation    —— 年容量衰减 / 循环寿命折算
+    battery_life_degradation    —— 按循环次数估算年容量衰减（独立工具，未接入主流程）
+    peak_demand_charge          —— 需量电费估算（独立工具，未接入主流程）
+
+已知未实现（README「口径与假设」已注明）：充放电循环成本、需量管理的实际削减策略。
+本模块当前只做 SOC / 效率 / 年衰减的物理演进，不含按吞吐量计费的循环成本。
 """
 from __future__ import annotations
 

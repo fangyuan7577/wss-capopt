@@ -24,16 +24,16 @@
 
 | 模块 | 能力 | 代码位置 |
 |---|---|---|
-| **风电** | Weibull 风速、风切变（轮毂外推）、空气密度修正、厂商功率曲线、切出/切入/额定区、尾流（Jensen/Gaussian） | `models/wind.py` |
+| **风电** | Weibull 风速、风切变（轮毂外推）、空气密度修正、厂商功率曲线、切出/切入/额定区；尾流（Jensen/Gaussian）与风场聚合为**独立工具函数**（未接入主流程） | `models/wind.py` |
 | **光伏** | 发电、温度折损、衰减、POA 倾斜面转换、系统损耗 | `models/pv.py` |
-| **负荷** | 多类型模板、周末/节假日、CSV 导入、分时电价、**OPSD 真实负荷** | `models/load.py` · `data_sources/loads.py` |
-| **储能** | SOC、充放电效率、衰减、寿命、循环成本、需量管理、峰谷套利 | `models/storage.py` |
+| **负荷** | 多类型模板、周末/节假日、分时电价（`TOUTariff` 独立工具，未接入主流程）、**OPSD 真实负荷** | `models/load.py` · `data_sources/loads.py` |
+| **储能** | SOC、充放电效率、年衰减、SOC 边界；**循环成本、需量管理目前未实现**（需量电费 `peak_demand_charge` 为独立工具函数，未接入） | `models/storage.py` |
 | **经济** | LCOE、NPV、IRR、静态/动态回收期、现金流 | `economics/metrics.py` |
 | **融资与税务** | 债务杠杆、等额本息摊还、直线折旧、利息税盾、所得税、杠杆对比（可选） | `economics/finance.py` |
 | **运行调度** | 规则策略逐时能量平衡、弃电/自给率/自消纳统计 | `dispatch/` |
 | **优化配置** | 容量扫描（NPV 热力图）、**容量-运行联合 MILP**（0-1 投资 + 代表日 + CRF 年化）、LP 经济调度 | `optimization/` |
 | **运行策略** | **MPC 滚动优化（真接 MILP 求解器）** / 规则 / **两阶段随机规划（KMeans 场景缩减）**，统一对比 | `strategies/` |
-| **不确定性** | 蒙特卡洛（风/光/荷/价）+ 敏感性龙卷风 + 场景生成/缩减 | `uncertainty/` |
+| **不确定性** | 蒙特卡洛（风/光/荷/价）+ 敏感性龙卷风 + 场景生成/缩减（库内函数，**暂无 CLI/看板入口**） | `uncertainty/` |
 | **可视化** | 容量热力图、逐时能量流、收益瀑布、弃电统计、策略对比、Streamlit 看板 | `viz/` |
 | **对标验证** | 内部自洽校验（守恒/SOC/弃电率/口径一致性）+ 解析算例 + PyPSA 交叉校验 + windpowerlib 功率曲线校验 | `validation/` |
 | **SAM 对标** | 用户自带 SAM 数据 → 平台自算我方逐指标对比（可同源气象/负荷）；`cli sam` / 看板上传 | `validation/sam_compare.py` · `docs/SAM_BENCHMARK.md` |
