@@ -63,6 +63,43 @@ class ScenarioResult:
         return out
 
 
+def _build_cashflow(
+    *,
+    wind_mw: float,
+    pv_mw: float,
+    battery_mwh: float,
+    battery_power_mw: float,
+    res: DispatchResult,
+    econ,
+) -> tuple[float, float, int, CashFlowResult]:
+    """按"税前、全自有资金"口径组装 capex 与现金流。
+
+    这是 run_scenario / run_with_series / real.run_real_scenario 共用的经济段，
+    抽出来避免三处逐字重复（改口径时只改一处）。返回 (capex, yearly_net, life, cashflow)。
+    """
+    capex = (
+        wind_mw * econ.capex_wind_per_mw
+        + pv_mw * econ.capex_pv_per_mw
+        + battery_mwh * econ.capex_storage_per_mwh
+        + battery_power_mw * econ.capex_storage_per_mw
+    )
+    yearly_net = dispatch_revenue(res, econ.price_import, econ.price_export)
+    opex = capex * econ.opex_fraction
+    life = econ.project_life_years
+    annual_energy = np.array(
+        [res.annual_gen_mwh * (1 - 0.005) ** (y - 1) for y in range(1, life + 1)]
+    )
+    cf = compute_cashflow(
+        capex=capex,
+        yearly_revenue=np.full(life, yearly_net),
+        yearly_opex=np.full(life, opex),
+        annual_energy_mwh=annual_energy,
+        discount_rate=econ.discount_rate,
+        life_years=life,
+    )
+    return capex, yearly_net, life, cf
+
+
 def run_scenario(
     *,
     wind_mw: float,
@@ -131,24 +168,11 @@ def run_scenario(
 
     # ---- 经济 ----
     econ = config.economics
-    capex = (
-        wind_mw * econ.capex_wind_per_mw
-        + pv_mw * econ.capex_pv_per_mw
-        + battery_mwh * econ.capex_storage_per_mwh
-        + battery_power_mw * econ.capex_storage_per_mw
+    capex, yearly_net, life, cf = _build_cashflow(
+        wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
+        battery_power_mw=battery_power_mw, res=res, econ=econ,
     )
-    yearly_net = dispatch_revenue(res, econ.price_import, econ.price_export)
     opex = capex * econ.opex_fraction
-    life = econ.project_life_years
-    annual_energy = np.array([res.annual_gen_mwh * (1 - 0.005) ** (y - 1) for y in range(1, life + 1)])
-    cf = compute_cashflow(
-        capex=capex,
-        yearly_revenue=np.full(life, yearly_net),
-        yearly_opex=np.full(life, opex),
-        annual_energy_mwh=annual_energy,
-        discount_rate=econ.discount_rate,
-        life_years=life,
-    )
 
     # ---- 可选：融资/税务口径（仅当配置了杠杆或税率>0 才计算）----
     fin = None
@@ -221,23 +245,9 @@ def run_with_series(
         import_limit_mw=import_limit_mw,
     )
 
-    capex = (
-        wind_mw * econ.capex_wind_per_mw
-        + pv_mw * econ.capex_pv_per_mw
-        + battery_mwh * econ.capex_storage_per_mwh
-        + battery_power_mw * econ.capex_storage_per_mw
-    )
-    yearly_net = dispatch_revenue(res, econ.price_import, econ.price_export)
-    opex = capex * econ.opex_fraction
-    life = econ.project_life_years
-    annual_energy = np.array([res.annual_gen_mwh * (1 - 0.005) ** (y - 1) for y in range(1, life + 1)])
-    cf = compute_cashflow(
-        capex=capex,
-        yearly_revenue=np.full(life, yearly_net),
-        yearly_opex=np.full(life, opex),
-        annual_energy_mwh=annual_energy,
-        discount_rate=econ.discount_rate,
-        life_years=life,
+    capex, yearly_net, life, cf = _build_cashflow(
+        wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
+        battery_power_mw=battery_power_mw, res=res, econ=econ,
     )
     return ScenarioResult(
         dispatch=res,

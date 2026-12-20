@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..strategies import Scenario
+from ..scenario import Scenario
 
 
 # --------------------------------------------------------------------------- #

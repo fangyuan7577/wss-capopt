@@ -15,10 +15,9 @@ from ..data_sources.openmeteo import (
     pv_output_from_weather,
     wind_output_from_weather,
 )
-from ..dispatch.rules import dispatch_revenue, simulate_rule_dispatch
-from ..economics.metrics import compute_cashflow
+from ..dispatch.rules import simulate_rule_dispatch
 from ..models.load import LoadSpec, generate_load_series
-from . import ScenarioResult
+from . import ScenarioResult, _build_cashflow
 
 
 def run_real_scenario(
@@ -86,23 +85,9 @@ def run_real_scenario(
     )
 
     econ = config.economics
-    capex = (
-        wind_mw * econ.capex_wind_per_mw
-        + pv_mw * econ.capex_pv_per_mw
-        + battery_mwh * econ.capex_storage_per_mwh
-        + battery_power_mw * econ.capex_storage_per_mw
-    )
-    yearly_net = dispatch_revenue(res, econ.price_import, econ.price_export)
-    opex = capex * econ.opex_fraction
-    life = econ.project_life_years
-    annual_energy = np.array([res.annual_gen_mwh * (1 - 0.005) ** (y - 1) for y in range(1, life + 1)])
-    cf = compute_cashflow(
-        capex=capex,
-        yearly_revenue=np.full(life, yearly_net),
-        yearly_opex=np.full(life, opex),
-        annual_energy_mwh=annual_energy,
-        discount_rate=econ.discount_rate,
-        life_years=life,
+    capex, yearly_net, life, cf = _build_cashflow(
+        wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
+        battery_power_mw=battery_power_mw, res=res, econ=econ,
     )
     return ScenarioResult(
         dispatch=res,

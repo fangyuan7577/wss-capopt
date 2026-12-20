@@ -239,12 +239,6 @@ def _compare_rows(case_name: str, sam: dict, ours: dict) -> SamCompareResult:
 # --------------------------------------------------------------------------- #
 # 平台自算「我方」结果：用户只放 SAM 数据，平台按同一组参数跑固定容量+规则策略
 # --------------------------------------------------------------------------- #
-OURS_OUTPUT_FIELDS = [
-    "annual_gen_mwh", "annual_wind_mwh", "annual_pv_mwh", "annual_curtail_mwh",
-    "curtailment_rate", "annual_charge_mwh", "annual_discharge_mwh",
-    "annual_import_mwh", "annual_export_mwh", "self_sufficiency",
-    "capex_total", "lcoe", "npv", "irr", "payback_years", "annual_revenue",
-]
 
 
 def _getf(src: dict, key: str, default: float | None = None) -> float | None:

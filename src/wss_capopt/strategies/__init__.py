@@ -18,6 +18,7 @@ from ..config import BatterySpec
 from ..dispatch.rules import simulate_rule_dispatch
 from ..dispatch.simulator import DispatchResult
 from ..models.storage import BatterySimulator
+from ..scenario import Scenario
 
 
 class DispatchStrategy(ABC):
@@ -252,14 +253,8 @@ class MPCStrategy(DispatchStrategy):
 # --------------------------------------------------------------------------- #
 # 两阶段随机规划
 # --------------------------------------------------------------------------- #
-@dataclass
-class Scenario:
-    """随机规划中的单个场景（概率 + 时序）。"""
-
-    weight: float
-    wind_mw: np.ndarray
-    pv_mw: np.ndarray
-    load_mw: np.ndarray
+# Scenario 定义在 wss_capopt.scenario（中立模块，避免 uncertainty -> strategies 反向依赖）
+# 这里重新导入并导出，保持 `from wss_capopt.strategies import Scenario` 的历史用法可用。
 
 
 class TwoStageStochasticStrategy(DispatchStrategy):
@@ -440,3 +435,16 @@ STRATEGY_REGISTRY = {
     "rule": RuleStrategy,
     "mpc": MPCStrategy,
 }
+
+__all__ = [
+    "DispatchStrategy",
+    "RuleStrategy",
+    "MPCConfig",
+    "MPCStrategy",
+    "Scenario",
+    "TwoStageStochasticStrategy",
+    "merge_scenario_results",
+    "StrategyComparison",
+    "compare_strategies",
+    "STRATEGY_REGISTRY",
+]

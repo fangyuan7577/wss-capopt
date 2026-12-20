@@ -36,7 +36,7 @@
 | **不确定性** | 蒙特卡洛（风/光/荷/价）+ 敏感性龙卷风 + 场景生成/缩减 | `uncertainty/` |
 | **可视化** | 容量热力图、逐时能量流、收益瀑布、弃电统计、策略对比、Streamlit 看板 | `viz/` |
 | **对标验证** | 内部自洽校验（守恒/SOC/弃电率/口径一致性）+ 解析算例 + PyPSA 交叉校验 + windpowerlib 功率曲线校验 | `validation/` |
-| **SAM 对标** | ⚠️ **完整对标待补**（外部依赖，需 SAM 输出）；接口与字段清单已就绪 | `docs/SAM_BENCHMARK.md` |
+| **SAM 对标** | 用户自带 SAM 数据 → 平台自算我方逐指标对比（可同源气象/负荷）；`cli sam` / 看板上传 | `validation/sam_compare.py` · `docs/SAM_BENCHMARK.md` |
 | **真实数据** | Open-Meteo 真实气象（GHI/温度/风速/风向）+ pvlib POA + OPSD 真实负荷 + 本地缓存 | `data_sources/` |
 
 ---
