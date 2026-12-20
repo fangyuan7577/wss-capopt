@@ -76,7 +76,13 @@ python -m wss_capopt.cli scan --wind 0,50,100,150 --pv 0,40,80,120 --battery 0,1
 python -m wss_capopt.cli optimize --wind 0,50,100,150,200 --pv 0,40,80,120,160 \
     --battery 0,50,100,200 --export-limit 80 --load 300000
 
-# 6) 启动交互看板
+# 6) 策略对比（规则 / MPC，输出各策略收益与自给率）
+python -m wss_capopt.cli compare --wind 100 --pv 80 --battery 100 --power 50 --strategies rule,mpc
+
+# 7) 导出逐时调度结果到 CSV
+python -m wss_capopt.cli export --wind 100 --pv 80 --battery 100 --power 50 -o dispatch.csv
+
+# 8) 启动交互看板
 streamlit run src/wss_capopt/viz/dashboard.py
 ```
 

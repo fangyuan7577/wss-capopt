@@ -93,3 +93,18 @@ def test_two_stage_weights_and_output():
     # 期望风电 = 0.5*5 + 0.5*4 = 4.5
     assert np.allclose(r.wind_mw, 4.5)
     assert len(r.hours) == T
+
+
+def test_mpc_solver_unavailable_warns_not_silent(monkeypatch):
+    """求解器导入失败时必须降级且发 RuntimeWarning（不许静默降级）。"""
+    import sys
+
+    # 把已加载的 milp 模块置为 None，使 `from ..optimization.milp import ...` 抛 ImportError
+    monkeypatch.setitem(sys.modules, "wss_capopt.optimization.milp", None)
+    wind, pv, load, pi, pe = _tou_case()
+    s = MPCStrategy(price_import=pi, price_export=pe)
+    with pytest.warns(RuntimeWarning, match="降级"):
+        r = s.run(wind_mw=wind, pv_mw=pv, load_mw=load,
+                  battery_capacity_mwh=100, battery_power_mw=50)
+    # 降级后仍是合法结果（等价规则策略）
+    assert len(r.hours) == len(load)

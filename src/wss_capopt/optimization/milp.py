@@ -99,6 +99,10 @@ def solve_dispatch_milp(
     results = solver.solve(m)
 
     status = str(results.solver.termination_condition)
+    # 求解未达最优时必须显式报错（不许把非最优/空解当成结果返回）。
+    # 调用方（如 MPC）会捕获该异常并降级为规则策略，且降级会发 RuntimeWarning。
+    if status not in ("optimal", "locallyOptimal"):
+        raise RuntimeError(f"MILP 求解未达最优：{status}（求解器可用性/模型规模需排查）")
     return MILPResult(
         charge_mw=np.array([pyo.value(m.chg[t]) for t in m.T]),
         discharge_mw=np.array([pyo.value(m.dis[t]) for t in m.T]),

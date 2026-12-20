@@ -99,6 +99,68 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_compare(args: argparse.Namespace) -> int:
+    """同一算例上横向对比多种运行策略（规则 / MPC / …）。"""
+    from .strategies import MPCStrategy, RuleStrategy, compare_strategies
+
+    base = run_scenario(
+        wind_mw=args.wind, pv_mw=args.pv, battery_mwh=args.battery,
+        battery_power_mw=args.power,
+        mean_wind_speed=args.mean_wind, annual_load_mwh=args.load,
+    )
+    wind = base.dispatch.wind_mw
+    pv = base.dispatch.pv_mw
+    load = base.dispatch.load_mw
+
+    registry = {
+        "rule": lambda: RuleStrategy(price_import=args.price_import, price_export=args.price_export),
+        "mpc": lambda: MPCStrategy(price_import=args.price_import, price_export=args.price_export),
+    }
+    names = [n.strip() for n in args.strategies.split(",") if n.strip()]
+    unknown = [n for n in names if n not in registry]
+    if unknown:
+        raise SystemExit(f"未知策略: {unknown}，可选: {sorted(registry)}")
+    strategies = [registry[n]() for n in names]
+
+    rows = compare_strategies(
+        wind_mw=wind, pv_mw=pv, load_mw=load,
+        battery_capacity_mwh=args.battery, battery_power_mw=args.power,
+        price_import=args.price_import, price_export=args.price_export,
+        strategies=strategies,
+    )
+    print(json.dumps([r.__dict__ for r in rows], ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    """跑一个容量方案并把逐时调度结果导出为 CSV。"""
+    import csv
+
+    result = run_scenario(
+        wind_mw=args.wind, pv_mw=args.pv, battery_mwh=args.battery,
+        battery_power_mw=args.power,
+        mean_wind_speed=args.mean_wind, annual_load_mwh=args.load,
+    )
+    d = result.dispatch
+    cols = [
+        "hour", "wind_mw", "pv_mw", "load_mw", "gen_total_mw",
+        "battery_charge_mw", "battery_discharge_mw", "soc",
+        "to_load_mwh", "curtail_mwh", "grid_export_mwh", "grid_import_mwh",
+    ]
+    n = len(d.hours)
+    with open(args.output, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(cols)
+        for i in range(n):
+            w.writerow([
+                int(d.hours[i]), d.wind_mw[i], d.pv_mw[i], d.load_mw[i], d.gen_total_mw[i],
+                d.battery_charge_mw[i], d.battery_discharge_mw[i], d.soc[i],
+                d.to_load_mwh[i], d.curtail_mwh[i], d.grid_export_mwh[i], d.grid_import_mwh[i],
+            ])
+    print(json.dumps({"output": args.output, "rows": n}, ensure_ascii=False))
+    return 0
+
+
 def cmd_real(args: argparse.Namespace) -> int:
     from .pipeline.real import run_real_scenario
 
@@ -162,6 +224,28 @@ def build_parser() -> argparse.ArgumentParser:
                     help="负荷来源：template(模板) 或 opsd(OPSD 真实负荷)")
     rr.add_argument("--load-country", choices=["DE", "FR"], default="DE")
     rr.set_defaults(func=cmd_real)
+
+    c = sub.add_parser("compare", help="同一算例横向对比多种运行策略（规则 / MPC）")
+    c.add_argument("--wind", type=float, default=100.0)
+    c.add_argument("--pv", type=float, default=80.0)
+    c.add_argument("--battery", type=float, default=100.0)
+    c.add_argument("--power", type=float, default=50.0)
+    c.add_argument("--mean-wind", type=float, default=7.5)
+    c.add_argument("--load", type=float, default=50_000.0)
+    c.add_argument("--price-import", type=float, default=0.65)
+    c.add_argument("--price-export", type=float, default=0.35)
+    c.add_argument("--strategies", type=str, default="rule,mpc", help="逗号分隔的策略名，如 rule,mpc")
+    c.set_defaults(func=cmd_compare)
+
+    e = sub.add_parser("export", help="跑一个容量方案并把逐时调度结果导出为 CSV")
+    e.add_argument("--wind", type=float, default=100.0)
+    e.add_argument("--pv", type=float, default=80.0)
+    e.add_argument("--battery", type=float, default=100.0)
+    e.add_argument("--power", type=float, default=50.0)
+    e.add_argument("--mean-wind", type=float, default=7.5)
+    e.add_argument("--load", type=float, default=50_000.0)
+    e.add_argument("--output", "-o", type=str, default="dispatch.csv", help="输出 CSV 路径")
+    e.set_defaults(func=cmd_export)
 
     return p
 

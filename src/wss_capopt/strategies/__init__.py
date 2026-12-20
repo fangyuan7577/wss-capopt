@@ -115,7 +115,15 @@ class MPCStrategy(DispatchStrategy):
 
         try:
             from ..optimization.milp import solve_dispatch_milp
-        except Exception:
+        except Exception as exc:
+            # 求解器不可用时退回规则策略，但必须可见（不许静默降级）
+            import warnings
+
+            warnings.warn(
+                f"MPC 无法加载优化求解器（{exc!r}），已整体降级为规则策略，结果可信度下降。",
+                RuntimeWarning,
+                stacklevel=2,
+            )
             return simulate_rule_dispatch(
                 wind_mw=wind, pv_mw=pv, load_mw=load,
                 battery_capacity_mwh=battery_capacity_mwh, battery_power_mw=battery_power_mw,

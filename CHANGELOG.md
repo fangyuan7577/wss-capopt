@@ -7,7 +7,22 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **CLI 子命令 `compare`**：同一算例横向对比多种运行策略（`rule` / `mpc`），输出各策略的
+  年发电量、购电量、上网量、弃电量、净收益、自给率、弃电率（JSON）。
+- **CLI 子命令 `export`**：跑一个容量方案并把 8760 行逐时调度结果导出为 CSV
+  （`hour,wind_mw,pv_mw,...`），便于落地分析。
+- `tests/test_cli.py`：覆盖 `run` / `export` / `compare` 与新加的策略校验。
+
 ### 修复
+
+- **MPC 求解器不可用时的降级现在可见**（此前静默）。`strategies.MPCStrategy` 在
+  `from ..optimization.milp import solve_dispatch_milp` 失败时原先直接退规则、**不发任何提示**，
+  现改为发 `RuntimeWarning` 说明"已整体降级为规则策略"；单窗口求解失败已有计数警告保持。
+- **MILP 求解非最优不再静默返回解**。`optimization.milp.solve_dispatch_milp` 现校验
+  `termination_condition`，非 `optimal`/`locallyOptimal` 时抛 `RuntimeError`（此前会把
+  空解/非最优解当结果返回，MPC 侧也因此无法区分"降级"与"正常"）。
 
 - **PyPSA 交叉校验在中文用户名机器上静默失败（"坑 3"升级版）**。
   `validation/benchmark.py::ensure_ascii_tempdir()` 原先只检查 `tempfile.gettempdir()`
