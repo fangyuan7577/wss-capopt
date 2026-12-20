@@ -27,6 +27,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         mean_wind_speed=args.mean_wind,
         annual_load_mwh=args.load,
         config=RunConfig(),
+        export_limit_mw=args.export_limit,
+        import_limit_mw=args.import_limit,
     )
     print(json.dumps(result.summary(), ensure_ascii=False, indent=2))
     return 0
@@ -50,6 +52,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
         pv_unit_mw_series=pv_unit,
         load_mw=load,
         econ=econ,
+        export_limit_mw=args.export_limit,
+        import_limit_mw=args.import_limit,
     )
     best = scan.best_by("npv")
     print(json.dumps(best.__dict__, ensure_ascii=False, indent=2))
@@ -78,7 +82,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         day_weights=rep["weights"],
         wind_levels=_float_list(args.wind), pv_levels=_float_list(args.pv),
         battery_levels=_float_list(args.battery),
-        econ=econ, export_limit_mw=args.export_limit,
+        econ=econ, export_limit_mw=args.export_limit, import_limit_mw=args.import_limit,
     )
     payload = {
         "status": out.status,
@@ -107,14 +111,20 @@ def cmd_compare(args: argparse.Namespace) -> int:
         wind_mw=args.wind, pv_mw=args.pv, battery_mwh=args.battery,
         battery_power_mw=args.power,
         mean_wind_speed=args.mean_wind, annual_load_mwh=args.load,
+        export_limit_mw=args.export_limit, import_limit_mw=args.import_limit,
     )
     wind = base.dispatch.wind_mw
     pv = base.dispatch.pv_mw
     load = base.dispatch.load_mw
 
     registry = {
-        "rule": lambda: RuleStrategy(price_import=args.price_import, price_export=args.price_export),
-        "mpc": lambda: MPCStrategy(price_import=args.price_import, price_export=args.price_export),
+        "rule": lambda: RuleStrategy(
+            price_import=args.price_import, price_export=args.price_export,
+            export_limit_mw=args.export_limit, import_limit_mw=args.import_limit),
+        "mpc": lambda: MPCStrategy(
+            price_import=args.price_import, price_export=args.price_export,
+            export_limit_mw=args.export_limit, import_limit_mw=args.import_limit,
+            unit_commitment=args.unit_commitment),
     }
     names = [n.strip() for n in args.strategies.split(",") if n.strip()]
     unknown = [n for n in names if n not in registry]
@@ -126,6 +136,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
         wind_mw=wind, pv_mw=pv, load_mw=load,
         battery_capacity_mwh=args.battery, battery_power_mw=args.power,
         price_import=args.price_import, price_export=args.price_export,
+        export_limit_mw=args.export_limit, import_limit_mw=args.import_limit,
         strategies=strategies,
     )
     print(json.dumps([r.__dict__ for r in rows], ensure_ascii=False, indent=2))
@@ -140,14 +151,16 @@ def cmd_export(args: argparse.Namespace) -> int:
         wind_mw=args.wind, pv_mw=args.pv, battery_mwh=args.battery,
         battery_power_mw=args.power,
         mean_wind_speed=args.mean_wind, annual_load_mwh=args.load,
+        export_limit_mw=args.export_limit, import_limit_mw=args.import_limit,
     )
     d = result.dispatch
     cols = [
         "hour", "wind_mw", "pv_mw", "load_mw", "gen_total_mw",
         "battery_charge_mw", "battery_discharge_mw", "soc",
-        "to_load_mwh", "curtail_mwh", "grid_export_mwh", "grid_import_mwh",
+        "to_load_mwh", "curtail_mwh", "grid_export_mwh", "grid_import_mwh", "unserved_mwh",
     ]
     n = len(d.hours)
+    uns = getattr(d, "unserved_mwh", None)
     with open(args.output, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(cols)
@@ -156,6 +169,7 @@ def cmd_export(args: argparse.Namespace) -> int:
                 int(d.hours[i]), d.wind_mw[i], d.pv_mw[i], d.load_mw[i], d.gen_total_mw[i],
                 d.battery_charge_mw[i], d.battery_discharge_mw[i], d.soc[i],
                 d.to_load_mwh[i], d.curtail_mwh[i], d.grid_export_mwh[i], d.grid_import_mwh[i],
+                float(uns[i]) if uns is not None and len(uns) == n else 0.0,
             ])
     print(json.dumps({"output": args.output, "rows": n}, ensure_ascii=False))
     return 0
@@ -189,6 +203,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--power", type=float, default=50.0)
     r.add_argument("--mean-wind", type=float, default=7.5)
     r.add_argument("--load", type=float, default=50_000.0)
+    r.add_argument("--export-limit", type=float, default=None, help="并网送出容量上限 (MW)，不填则不限")
+    r.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)，不填则不限")
     r.set_defaults(func=cmd_run)
 
     s = sub.add_parser("scan", help="容量扫描并给出最优方案")
@@ -197,6 +213,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--battery", type=str, default="0,100,200")
     s.add_argument("--mean-wind", type=float, default=7.5)
     s.add_argument("--load", type=float, default=50_000.0)
+    s.add_argument("--export-limit", type=float, default=None, help="并网送出容量上限 (MW)")
+    s.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)")
     s.set_defaults(func=cmd_scan)
 
     o = sub.add_parser("optimize", help="容量-运行联合优化（MILP，真 0-1 投资决策）")
@@ -204,6 +222,7 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--pv", type=str, default="0,40,80,120,160", help="光伏候选档位 (MW)")
     o.add_argument("--battery", type=str, default="0,50,100,150,200", help="储能候选档位 (MWh)")
     o.add_argument("--export-limit", type=float, default=None, help="并网限额 (MW)，不填则不限")
+    o.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)，不填则不限")
     o.add_argument("--price-import", type=float, default=0.65)
     o.add_argument("--price-export", type=float, default=0.35)
     o.add_argument("--mean-wind", type=float, default=7.5)
@@ -234,6 +253,10 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--load", type=float, default=50_000.0)
     c.add_argument("--price-import", type=float, default=0.65)
     c.add_argument("--price-export", type=float, default=0.35)
+    c.add_argument("--export-limit", type=float, default=None, help="并网送出容量上限 (MW)")
+    c.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)")
+    c.add_argument("--unit-commitment", action="store_true",
+                   help="MPC 窗口启用 0-1 启停（充放/购售互斥），更真实但更慢")
     c.add_argument("--strategies", type=str, default="rule,mpc", help="逗号分隔的策略名，如 rule,mpc")
     c.set_defaults(func=cmd_compare)
 
@@ -244,6 +267,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--power", type=float, default=50.0)
     e.add_argument("--mean-wind", type=float, default=7.5)
     e.add_argument("--load", type=float, default=50_000.0)
+    e.add_argument("--export-limit", type=float, default=None, help="并网送出容量上限 (MW)")
+    e.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)")
     e.add_argument("--output", "-o", type=str, default="dispatch.csv", help="输出 CSV 路径")
     e.set_defaults(func=cmd_export)
 

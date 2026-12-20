@@ -71,6 +71,8 @@ def evaluate_capacity_point(
     price_import: np.ndarray | float | None = None,
     price_export: np.ndarray | float | None = None,
     include_environmental: bool = False,
+    export_limit_mw: float | None = None,
+    import_limit_mw: float | None = None,
 ) -> CapacityPoint:
     """评估单个容量方案（用规则调度做运行仿真，再算经济指标）。"""
     if econ is None:
@@ -92,6 +94,8 @@ def evaluate_capacity_point(
         battery_spec=battery_spec,
         price_import=pi,
         price_export=pe,
+        export_limit_mw=export_limit_mw,
+        import_limit_mw=import_limit_mw,
     )
 
     capex = (
@@ -155,6 +159,8 @@ def capacity_scan(
     price_export: np.ndarray | float | None = None,
     progress: bool = False,
     include_environmental: bool = False,
+    export_limit_mw: float | None = None,
+    import_limit_mw: float | None = None,
 ) -> ScanResult:
     """在 wind × pv × battery 三维网格上扫描容量方案。"""
     if econ is None:
@@ -175,6 +181,8 @@ def capacity_scan(
             price_import=price_import,
             price_export=price_export,
             include_environmental=include_environmental,
+            export_limit_mw=export_limit_mw,
+            import_limit_mw=import_limit_mw,
         )
         result.points.append(pt)
         if progress and (i + 1) % 10 == 0:

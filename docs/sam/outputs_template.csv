@@ -1,3 +1,3 @@
 case_name,side,annual_gen_mwh,annual_wind_mwh,annual_pv_mwh,annual_curtail_mwh,curtailment_rate,annual_charge_mwh,annual_discharge_mwh,annual_import_mwh,annual_export_mwh,self_sufficiency,capex_total,lcoe,npv,irr,payback_years,annual_revenue,notes
-bj_w150_p100_b100,SAM,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,待填：SAM 导出结果
+bj_w150_p100_b100,SAM,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,待填：SAM 导出结果
 bj_w150_p100_b100,ours,,,,,,,,,,,0,0,0,0,0,0,待填：python -m wss_capopt.cli run 输出

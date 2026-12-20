@@ -35,6 +35,10 @@ class ScenarioResult:
             "battery_mwh": self.battery_mwh,
             "battery_power_mw": self.battery_power_mw,
             "annual_gen_mwh": self.dispatch.annual_gen_mwh,
+            "annual_unserved_mwh": float(np.sum(self.dispatch.unserved_mwh))
+            if getattr(self.dispatch, "unserved_mwh", None) is not None
+            and len(getattr(self.dispatch, "unserved_mwh")) > 0
+            else 0.0,
             "curtailment_rate": self.dispatch.curtailment_rate,
             "self_sufficiency": self.dispatch.self_sufficiency,
             # 税前、全自有资金口径（默认，便于与 pv-calc 对齐）
@@ -70,6 +74,8 @@ def run_scenario(
     latitude_deg: float = 30.0,
     load_type: str = "industrial",
     annual_load_mwh: float = 50_000.0,
+    export_limit_mw: float | None = None,
+    import_limit_mw: float | None = None,
 ) -> ScenarioResult:
     """跑一个给定容量的完整场景（演示数据为合成气象/负荷）。"""
     if config is None:
@@ -119,6 +125,8 @@ def run_scenario(
         battery_spec=config.battery,
         price_import=config.economics.price_import,
         price_export=config.economics.price_export,
+        export_limit_mw=export_limit_mw,
+        import_limit_mw=import_limit_mw,
     )
 
     # ---- 经济 ----

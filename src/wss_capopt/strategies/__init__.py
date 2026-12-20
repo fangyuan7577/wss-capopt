@@ -38,9 +38,11 @@ class RuleStrategy(DispatchStrategy):
 
     name = "rule"
 
-    def __init__(self, battery_spec=None, export_limit_mw=None, price_import=0.65, price_export=0.35):
+    def __init__(self, battery_spec=None, export_limit_mw=None, import_limit_mw=None,
+                 price_import=0.65, price_export=0.35):
         self.battery_spec = battery_spec
         self.export_limit_mw = export_limit_mw
+        self.import_limit_mw = import_limit_mw
         self.price_import = price_import
         self.price_export = price_export
 
@@ -53,6 +55,7 @@ class RuleStrategy(DispatchStrategy):
             battery_power_mw=battery_power_mw,
             battery_spec=self.battery_spec,
             export_limit_mw=self.export_limit_mw,
+            import_limit_mw=self.import_limit_mw,
             price_import=self.price_import,
             price_export=self.price_export,
         )
@@ -91,12 +94,16 @@ class MPCStrategy(DispatchStrategy):
         price_export=0.35,
         battery_spec: BatterySpec | None = None,
         export_limit_mw: float | None = None,
+        import_limit_mw: float | None = None,
+        unit_commitment: bool = False,
     ):
         self.config = config or MPCConfig()
         self.price_import = price_import
         self.price_export = price_export
         self.battery_spec = battery_spec or BatterySpec()
         self.export_limit_mw = export_limit_mw
+        self.import_limit_mw = import_limit_mw
+        self.unit_commitment = unit_commitment
 
     def run(self, *, wind_mw, pv_mw, load_mw, battery_capacity_mwh, battery_power_mw):
         wind = np.asarray(wind_mw, dtype=float)
@@ -110,6 +117,7 @@ class MPCStrategy(DispatchStrategy):
                 wind_mw=wind, pv_mw=pv, load_mw=load,
                 battery_capacity_mwh=battery_capacity_mwh, battery_power_mw=battery_power_mw,
                 battery_spec=self.battery_spec, export_limit_mw=self.export_limit_mw,
+                import_limit_mw=self.import_limit_mw,
                 price_import=self.price_import, price_export=self.price_export,
             )
 
@@ -128,6 +136,7 @@ class MPCStrategy(DispatchStrategy):
                 wind_mw=wind, pv_mw=pv, load_mw=load,
                 battery_capacity_mwh=battery_capacity_mwh, battery_power_mw=battery_power_mw,
                 battery_spec=self.battery_spec, export_limit_mw=self.export_limit_mw,
+                import_limit_mw=self.import_limit_mw,
                 price_import=self.price_import, price_export=self.price_export,
             )
 
@@ -146,6 +155,7 @@ class MPCStrategy(DispatchStrategy):
         exp = np.zeros(n)
         cur = np.zeros(n)
         to_load = np.zeros(n)
+        unserved = np.zeros(n)
 
         # 电价支持标量或逐时数组；逐时数组需按窗口切片，否则长度不匹配
         pi_arr = np.broadcast_to(np.asarray(self.price_import, dtype=float), (n,)) if np.ndim(self.price_import) > 0 else None
@@ -168,6 +178,8 @@ class MPCStrategy(DispatchStrategy):
                     round_trip_efficiency=spec.round_trip_efficiency,
                     soc_min=spec.soc_min, soc_max=spec.soc_max,
                     initial_soc=soc_frac, export_limit_mw=self.export_limit_mw,
+                    import_limit_mw=self.import_limit_mw,
+                    unit_commitment=self.unit_commitment,
                 )
                 plan_chg = plan.charge_mw
                 plan_dis = plan.discharge_mw
@@ -178,6 +190,7 @@ class MPCStrategy(DispatchStrategy):
                     wind_mw=wind[t:end], pv_mw=pv[t:end], load_mw=load[t:end],
                     battery_capacity_mwh=battery_capacity_mwh, battery_power_mw=battery_power_mw,
                     battery_spec=spec, export_limit_mw=self.export_limit_mw,
+                    import_limit_mw=self.import_limit_mw,
                     price_import=win_pi, price_export=win_pe,
                 )
                 plan_chg = fb.battery_charge_mw
@@ -210,7 +223,12 @@ class MPCStrategy(DispatchStrategy):
                     exp[tt] = allowed
                     cur[tt] = net - allowed
                 else:
-                    imp[tt] = -net
+                    # 受电容量受限时，超出部分记为失负荷
+                    lim_imp = np.inf if self.import_limit_mw is None else self.import_limit_mw
+                    need = -net
+                    allowed_imp = min(need, lim_imp)
+                    imp[tt] = allowed_imp
+                    unserved[tt] = need - allowed_imp
 
                 # 自用负荷 = 直供 + 储能放电（不超过负荷）
                 to_load[tt] = min(gen, load[tt]) + st.discharge_mw
@@ -227,7 +245,7 @@ class MPCStrategy(DispatchStrategy):
             )
 
         return _build_result(
-            wind, pv, load, charge, discharge, soc_track, to_load, cur, exp, imp
+            wind, pv, load, charge, discharge, soc_track, to_load, cur, exp, imp, unserved
         )
 
 
@@ -294,6 +312,10 @@ def merge_scenario_results(results: list[DispatchResult], weights: np.ndarray) -
         return sum(w * getattr(r, attr) for w, r in zip(weights, results))
 
     base = results[0]
+    def _uns(r):
+        u = getattr(r, "unserved_mwh", None)
+        return u if (u is not None and len(u) == len(base.hours)) else np.zeros(len(base.hours))
+
     return DispatchResult(
         hours=base.hours,
         wind_mw=wsum("wind_mw"),
@@ -307,6 +329,7 @@ def merge_scenario_results(results: list[DispatchResult], weights: np.ndarray) -
         curtail_mwh=wsum("curtail_mwh"),
         grid_export_mwh=wsum("grid_export_mwh"),
         grid_import_mwh=wsum("grid_import_mwh"),
+        unserved_mwh=sum(w * _uns(r) for w, r in zip(weights, results)),
         annual_gen_mwh=float(sum(w * r.annual_gen_mwh for w, r in zip(weights, results))),
         annual_load_mwh=float(sum(w * r.annual_load_mwh for w, r in zip(weights, results))),
         annual_curtail_mwh=float(sum(w * r.annual_curtail_mwh for w, r in zip(weights, results))),
@@ -320,13 +343,15 @@ def merge_scenario_results(results: list[DispatchResult], weights: np.ndarray) -
 # --------------------------------------------------------------------------- #
 # 工具：由逐时数组组装 DispatchResult
 # --------------------------------------------------------------------------- #
-def _build_result(wind, pv, load, charge, discharge, soc, to_load, cur, exp, imp) -> DispatchResult:
+def _build_result(wind, pv, load, charge, discharge, soc, to_load, cur, exp, imp, unserved=None) -> DispatchResult:
     n = len(load)
     gen = wind + pv
     annual_gen = float(gen.sum())
     annual_load = float(load.sum())
     annual_curtail = float(cur.sum())
     annual_import = float(imp.sum())
+    if unserved is None:
+        unserved = np.zeros(n)
     return DispatchResult(
         hours=np.arange(n),
         wind_mw=wind,
@@ -340,6 +365,7 @@ def _build_result(wind, pv, load, charge, discharge, soc, to_load, cur, exp, imp
         curtail_mwh=cur,
         grid_export_mwh=exp,
         grid_import_mwh=imp,
+        unserved_mwh=unserved,
         annual_gen_mwh=annual_gen,
         annual_load_mwh=annual_load,
         annual_curtail_mwh=annual_curtail,
@@ -374,6 +400,8 @@ def compare_strategies(
     battery_power_mw,
     price_import,
     price_export,
+    export_limit_mw=None,
+    import_limit_mw=None,
     strategies: list[DispatchStrategy] | None = None,
 ) -> list[StrategyComparison]:
     """在同一算例上横向对比多个策略的收益/自给率/弃电率。"""
@@ -381,8 +409,10 @@ def compare_strategies(
 
     if strategies is None:
         strategies = [
-            RuleStrategy(price_import=price_import, price_export=price_export),
-            MPCStrategy(price_import=price_import, price_export=price_export),
+            RuleStrategy(price_import=price_import, price_export=price_export,
+                         export_limit_mw=export_limit_mw, import_limit_mw=import_limit_mw),
+            MPCStrategy(price_import=price_import, price_export=price_export,
+                        export_limit_mw=export_limit_mw, import_limit_mw=import_limit_mw),
         ]
     out: list[StrategyComparison] = []
     for strat in strategies:

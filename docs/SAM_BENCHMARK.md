@@ -1,9 +1,11 @@
 # SAM 对标输入/输出清单与场景定义
 
-> **状态：待补（外部依赖，不阻塞主线）**
+> **状态：比较引擎已实现；尚缺 SAM 的真实输出（外部依赖，不阻塞主线）**
 >
-> 本项目已预留对标接口，但没有 SAM 的实际输出就无法完成对标。
-> 本文档定义"需要什么、怎么填、怎么比"，等 SAM 结果到位后可直接按此执行。
+> `validation/sam_compare.py` 的 `compare()` 已实现：读入两侧输入/输出 CSV，
+> 先校验 SAM 与 ours 参数一致，再按阈值逐指标判定（年发电量 3% / LCOE 5% / NPV·IRR 定性），
+> 输出 Markdown 表。**但仓库里没有 SAM 的实际输出**，所以"跑一次真实对标"仍需你提供
+> `outputs_x.csv` 里 SAM 那一行（见下）。在此之前可用合成夹具验证引擎本身（`tests/test_sam_compare.py`）。
 >
 > **对标范围限定**：只做 **固定容量 + 规则策略** 的**单场景**对比。
 > 不对 MPC / 两阶段随机做 SAM 对标——SAM 没有等价实现，硬对比没有意义。
@@ -152,9 +154,9 @@ SAM（System Advisor Model）是单系统性能与经济仿真工具，它的能
 | 项 | 状态 |
 |---|---|
 | 固定容量 + 规则策略单场景运行 | ✅ `pipeline.run_scenario` / `cli run` |
-| 逐时结果导出 | ⚠️ 暂未内置导出 CLI，脚本可直接取 `DispatchResult` 数组 |
+| 逐时结果导出 | ✅ `cli export`（CSV，含 unserved 列） |
 | 经济指标输出 | ✅ `ScenarioResult.summary()` |
-| 对比脚本 | ❌ 待实现（等 SAM 结果格式确认） |
+| 对比脚本 | ✅ `validation/sam_compare.py`（引擎已实现，待 SAM 真实输出填表运行） |
 | 内部自洽校验 | ✅ `validation/self_check.py`（**对标前必须先全绿**） |
 
 ---

@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -30,6 +30,8 @@ class DispatchResult:
     curtail_mwh: np.ndarray             # 弃风弃光
     grid_export_mwh: np.ndarray
     grid_import_mwh: np.ndarray
+    # 电网受电受限时无法被满足的负荷（失负荷，MW）；无 import_limit 时恒为 0
+    unserved_mwh: np.ndarray = field(default_factory=lambda: np.zeros(0))
     # 汇总
     annual_gen_mwh: float = 0.0
     annual_load_mwh: float = 0.0

@@ -158,14 +158,21 @@ wss-capopt/
 - **环境收益（可选，默认关闭）**：`include_environmental=True` 时，优化目标追加
   "上网电量 ×（碳单价 + 绿证单价）"，碳单价 = 排放因子(kg/kWh) × 碳价(元/吨)。
   默认关闭以保持既有口径；只对**上网电量**计收益（自用部分的减排归属用户侧，不重复计入）。
+- **电网并网容量约束（可选）**：`export_limit_mw`（送出/上网容量上限）与 `import_limit_mw`
+  （受电/购电容量上限）可分别设置，模拟变压器/线路容量限制。受电受限而无法满足的负荷记为
+  **失负荷 unserved**，在能量守恒里显式计入、单独输出（`annual_unserved_mwh` / 导出 CSV 列），
+  不会静默丢失。不设置则等同无限制（既有口径不变）。
+- **机组启停 / 0-1 互斥（可选）**：`solve_dispatch_milp(unit_commitment=True)` 或
+  `MPCStrategy(unit_commitment=True)` 时，同一时刻充放互斥、购售互斥（0-1 变量，真 MILP），
+  物理更真实但更慢，**默认关闭**以保持既有 LP 口径与速度。
 - **验证分层**：
   1. **内部自洽校验**（`python -m wss_capopt.validation.self_check`）——
      能量守恒 / SOC 边界 / 弃电率核对 / LCOE↔NPV↔IRR 口径一致性 / 固定容量规则策略手算基线。
      见 [`docs/SELF_CHECK.md`](docs/SELF_CHECK.md)。**任何对外对标前，这层必须先全绿。**
   2. **外部交叉校验**（PyPSA、windpowerlib）—— 见 [`docs/VALIDATION.md`](docs/VALIDATION.md)。
-  3. **SAM 对标 —— ⚠️ 完整对标待补**：属外部依赖，需 SAM 实际输出方可执行。
-     接口（`validation/sam_compare.py`，当前为明确抛 `NotImplementedError` 的占位）、
+  3. **SAM 对标**：比较引擎 `validation/sam_compare.py` 已实现（校验输入一致 + 逐指标按阈值判定），
      输入/输出字段清单与 CSV 模板见 [`docs/SAM_BENCHMARK.md`](docs/SAM_BENCHMARK.md)。
+     尚缺 **SAM 的真实输出**填进模板才能跑真实对标；引擎本身由 `tests/test_sam_compare.py` 覆盖。
      **对标范围仅限"固定容量 + 规则策略"的单场景对比**；不对 MPC / 两阶段随机做 SAM 对标
      （SAM 无等价实现，硬比无意义）。
 
@@ -187,7 +194,11 @@ wss-capopt/
 - [x] **windpowerlib 交叉校验**（查表功率曲线误差 7e-18）
 - [x] **内部自洽校验**（守恒 / SOC / 弃电率 / 口径一致性 / 规则基线，见 [`docs/SELF_CHECK.md`](docs/SELF_CHECK.md)）
 - [x] **看板支持策略对比与融资口径**
-- [ ] **SAM 对标 —— 完整对标待补**（外部依赖；接口与字段模板已就绪，见 [`docs/SAM_BENCHMARK.md`](docs/SAM_BENCHMARK.md)）
+- [x] **CLI `compare` / `export`**（策略横向对比 / 逐时结果导出 CSV）
+- [x] **电网并网容量约束**（送出/受电上限 + 失负荷显式计入，可选）
+- [x] **机组启停 0-1（充放/购售互斥）**（可选，默认关闭）
+- [x] **SAM 对标比较引擎**（`sam_compare.py`，校验输入一致 + 逐指标阈值判定；待 SAM 真实输出填表运行）
+- [ ] **SAM 真实对标**（引擎就绪，仅缺 SAM 实际输出 CSV）
 
 累计变更记录见 [`CHANGELOG.md`](CHANGELOG.md)。
 

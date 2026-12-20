@@ -9,6 +9,27 @@
 
 ### 新增
 
+- **电网并网容量约束**：`simulate_rule_dispatch(import_limit_mw=...)` / `solve_dispatch_milp(import_limit_mw=...)`
+  / `solve_joint_capacity_milp(import_limit_mw=...)` / `pipeline.run_scenario(export_limit_mw, import_limit_mw)`
+  支持变压器/线路容量限制。受电受限时无法满足的负荷记为**失负荷 unserved**，在能量守恒里
+  显式计入并单独输出（`DispatchResult.unserved_mwh`、`annual_unserved_mwh`、导出 CSV 列）。
+  送出上限沿用既有 `export_limit_mw`。不设则无限制（既有口径不变）。
+- **机组启停 0-1（unit commitment）**：`solve_dispatch_milp(unit_commitment=True)` 加入
+  充放互斥 + 购售互斥整数变量（真 MILP），`MPCStrategy(unit_commitment=True)` 可透传。
+  默认关闭以保持 LP 口径与速度。
+- **SAM 对标比较引擎**：`validation/sam_compare.py::compare()` 由占位 NotImplementedError
+  改为真实实现——校验 SAM/ours 输入参数一致后，按阈值（年发电量 3% / LCOE 5% / NPV·IRR 定性）
+  逐指标判定并输出 Markdown。真机对标仍需 SAM 实际输出填入模板；引擎由 `test_sam_compare.py` 覆盖。
+- **CLI**：`compare` / `export` 增加 `--export-limit` / `--import-limit`；`compare` 增加
+  `--unit-commitment`；`export` 的 CSV 增加 `unserved_mwh` 列。
+
+### 修复
+
+- 修正 `docs/sam/inputs_template.csv`、`outputs_template.csv` 中 `notes` 列的 GBK 乱码（改为正确 UTF-8 中文）。
+- 自洽校验能量守恒式纳入失负荷：gen+购电+放电+**失负荷** = 负荷+充电+上网+弃电（无受电限制时失负荷=0，结论不变）。
+
+### 之前（同批）
+
 - **CLI 子命令 `compare`**：同一算例横向对比多种运行策略（`rule` / `mpc`），输出各策略的
   年发电量、购电量、上网量、弃电量、净收益、自给率、弃电率（JSON）。
 - **CLI 子命令 `export`**：跑一个容量方案并把 8760 行逐时调度结果导出为 CSV

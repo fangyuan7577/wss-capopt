@@ -1,12 +1,4 @@
-"""SAM 对标接口（占位实现，待 SAM 输出到位后补全）.
-
-**当前状态：未实现。** 本模块只保留接口与数据结构，调用 ``compare`` 会抛
-``NotImplementedError``，并提示缺少哪些外部输入。
-
-为什么是占位而不是空文件
-------------------------
-- 保留稳定的调用签名（``cli`` / CI / 文档都指向它），SAM 结果到位后只需填实现；
-- 明确"未实现"，避免仓库里出现"看着能用其实返回假数据"的模块（见 AGENTS.md 四.6）。
+"""SAM 对标：读 SAM 输出与「我方」结果，按阈值逐指标比对.
 
 对标范围（已与用户确认）
 ------------------------
@@ -14,15 +6,25 @@
     同一组容量、同一气象/负荷/电价 → 比年发电量 / 弃电率 / LCOE / NPV / IRR。
 **不对** MPC / 两阶段随机做 SAM 对标（SAM 无等价实现，硬比无意义）。
 
-使用方式（SAM 结果到位后）
---------------------------
+数据契约
+--------
+两份 CSV，均由 ``docs/sam/*_template.csv`` 演化而来：
+
+* inputs_csv  —— 每行一个 ``side``（``SAM`` / ``ours``）。本模块会先校验两行参数一致，
+  不一致直接报错（不允许"带病对比"）。
+* outputs_csv —— 每行一个 ``side``（``SAM`` / ``ours``），列为各项指标。
+
+使用方式
+--------
     python -m wss_capopt.validation.sam_compare \
         --inputs docs/sam/inputs_x.csv --outputs docs/sam/outputs_x.csv
 
-输入/输出字段定义见 ``docs/SAM_BENCHMARK.md`` 与 ``docs/sam/*_template.csv``。
+也可以用 ``compare()`` 在代码里调用。字段定义见 ``docs/SAM_BENCHMARK.md``。
 """
 from __future__ import annotations
 
+import csv
+import io
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -69,49 +71,186 @@ class SamCompareResult:
 # 判定阈值（与 docs/SAM_BENCHMARK.md「判定标准」一致）
 DEFAULT_THRESHOLDS = {
     "annual_gen_mwh": 0.03,      # 3%
-    "curtailment_rate": 0.03,    # 3 个百分点（按绝对值）
+    "curtailment_rate": 0.03,    # 3 个百分点（按绝对值比较时等价于相对 3%）
     "lcoe": 0.05,                # 5%
     "npv": 0.50,                 # 定性一致即可，放宽到 50%
     "irr": 0.50,
 }
 
+# 指标显示单位与比较取向（"rel"=相对差, "abs"=绝对差）
+METRIC_META: dict[str, tuple[str, str]] = {
+    "annual_gen_mwh": ("MWh", "rel"),
+    "annual_wind_mwh": ("MWh", "rel"),
+    "annual_pv_mwh": ("MWh", "rel"),
+    "annual_curtail_mwh": ("MWh", "rel"),
+    "curtailment_rate": ("-", "abs"),
+    "annual_charge_mwh": ("MWh", "rel"),
+    "annual_discharge_mwh": ("MWh", "rel"),
+    "annual_import_mwh": ("MWh", "rel"),
+    "annual_export_mwh": ("MWh", "rel"),
+    "self_sufficiency": ("-", "abs"),
+    "capex_total": ("元", "rel"),
+    "lcoe": ("元/kWh", "rel"),
+    "npv": ("元", "rel"),
+    "irr": ("-", "rel"),
+    "payback_years": ("年", "rel"),
+    "annual_revenue": ("元/年", "rel"),
+}
 
-def compare(inputs_csv: str | Path, outputs_csv: str | Path) -> SamCompareResult:
-    """执行 SAM 对标（**尚未实现**）。
+# 输入侧需要两行完全一致的数值字段（用于"带病对比"校验）
+INPUT_NUMERIC_FIELDS = [
+    "wind_mw", "pv_mw", "pv_ac_mw", "battery_mwh", "battery_power_mw",
+    "battery_rte", "battery_soc_min", "battery_soc_max", "battery_initial_soc",
+    "latitude", "longitude", "tilt_deg", "azimuth_deg", "albedo",
+    "wind_hub_height_m", "annual_load_mwh", "price_import", "price_export",
+    "export_limit_mw", "discount_rate", "project_life_years",
+    "capex_wind_per_mw", "capex_pv_per_mw", "capex_battery_per_mwh",
+    "capex_battery_per_mw", "opex_annual", "inflation_rate", "tax_rate",
+    "debt_ratio", "loan_rate", "loan_years",
+]
 
-    实现步骤（待补）：
-        1) 读 inputs_csv，校验 SAM 与我方两侧参数完全一致（不一致直接报错，不允许带病对比）
-        2) 读 outputs_csv 的 SAM 与 ours 两行
-        3) 按 DEFAULT_THRESHOLDS 逐指标判定
-        4) 返回 SamCompareResult
+
+def _read_csv(path: str | Path) -> list[dict]:
+    """读 UTF-8 CSV（兼容带 BOM），返回 DictReader 行列表。"""
+    with io.open(path, "r", encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def _to_float(v) -> float | None:
+    if v is None:
+        return None
+    s = str(v).strip()
+    if s == "":
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _pick_side(rows: list[dict], side: str, what: str) -> dict:
+    for r in rows:
+        if str(r.get("side", "")).strip().lower() == side.lower():
+            return r
+    raise ValueError(f"{what} 中找不到 side='{side}' 的行（现有 side: "
+                     f"{[r.get('side') for r in rows]}）")
+
+
+def _case_name(rows: list[dict], default: str) -> str:
+    for r in rows:
+        name = str(r.get("case_name", "")).strip()
+        if name:
+            return name
+    return default
+
+
+def validate_inputs(inputs_csv: str | Path) -> str:
+    """校验 SAM / ours 两侧输入参数一致，返回 case_name。
 
     Raises
     ------
-    NotImplementedError
-        永远抛出——本模块是接口占位，需要 SAM 的实际输出与字段确认后才能实现。
+    ValueError
+        缺少某一侧，或同一字段两侧均非空但不相等。
     """
-    raise NotImplementedError(
-        "SAM 对标尚未实现。需要先补齐两份外部输入：\n"
-        f"  1) 输入参数：{inputs_csv}（参照 docs/sam/inputs_template.csv）\n"
-        f"  2) SAM 输出：{outputs_csv}（参照 docs/sam/outputs_template.csv）\n"
-        "字段清单见 docs/SAM_BENCHMARK.md。\n"
-        "在此之前，请先跑内部自洽校验：python -m wss_capopt.validation.self_check"
-    )
+    rows = _read_csv(inputs_csv)
+    if not rows:
+        raise ValueError(f"输入 CSV 为空：{inputs_csv}")
+    sam = _pick_side(rows, "SAM", "输入 CSV")
+    ours = _pick_side(rows, "ours", "输入 CSV")
+
+    mismatches = []
+    for k in INPUT_NUMERIC_FIELDS:
+        a, b = _to_float(sam.get(k)), _to_float(ours.get(k))
+        if a is None or b is None:
+            continue
+        if abs(a - b) > 1e-9 * max(1.0, abs(a), abs(b)):
+            mismatches.append(f"{k}: SAM={a} vs ours={b}")
+    if mismatches:
+        raise ValueError("输入参数两侧不一致，无法对标：\n  " + "\n  ".join(mismatches))
+    return _case_name(rows, Path(inputs_csv).stem)
+
+
+def compare(inputs_csv: str | Path, outputs_csv: str | Path) -> SamCompareResult:
+    """执行 SAM 对标：先校验输入一致，再逐指标比对输出。"""
+    case_name = validate_inputs(inputs_csv)
+
+    rows = _read_csv(outputs_csv)
+    if not rows:
+        raise ValueError(f"输出 CSV 为空：{outputs_csv}")
+    sam = _pick_side(rows, "SAM", "输出 CSV")
+    ours = _pick_side(rows, "ours", "输出 CSV")
+
+    result = SamCompareResult(case_name=case_name)
+    # 先按阈值表顺序比关键指标，再比其余存在且两侧都有的数值指标
+    ordered = list(DEFAULT_THRESHOLDS.keys()) + [
+        k for k in METRIC_META if k not in DEFAULT_THRESHOLDS
+    ]
+    for metric in ordered:
+        if metric not in sam and metric not in ours:
+            continue
+        sv = _to_float(sam.get(metric))
+        ov = _to_float(ours.get(metric))
+        if sv is None or ov is None:
+            continue  # 任一侧缺值则跳过（不臆造）
+        unit, orient = METRIC_META.get(metric, ("", "rel"))
+        abs_diff = ov - sv
+        if orient == "abs":
+            rel_diff = abs(abs_diff)
+        else:
+            denom = max(abs(sv), 1e-12)
+            rel_diff = abs(abs_diff) / denom
+
+        thr = DEFAULT_THRESHOLDS.get(metric)
+        if metric in ("npv", "irr"):
+            # 定性：正负号一致即 ok，否则 warn（不让财务口径差异直接判 fail）
+            same_sign = (sv >= 0) == (ov >= 0)
+            verdict = "ok" if same_sign and rel_diff <= (thr or 0.5) else "warn"
+        elif thr is not None:
+            if rel_diff <= thr:
+                verdict = "ok"
+            elif rel_diff <= 2 * thr:
+                verdict = "warn"
+            else:
+                verdict = "fail"
+        else:
+            # 无阈值指标：默认 10% 内 ok，20% 内 warn，其余 fail
+            verdict = "ok" if rel_diff <= 0.10 else ("warn" if rel_diff <= 0.20 else "fail")
+
+        result.rows.append(
+            ComparisonRow(
+                metric=metric, unit=unit, sam_value=sv, ours_value=ov,
+                abs_diff=abs_diff, rel_diff=rel_diff, verdict=verdict,
+            )
+        )
+
+    if not result.rows:
+        raise ValueError("输出 CSV 中没有可比较的数值指标（两侧均为空？）")
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
+    import sys
 
-    p = argparse.ArgumentParser(prog="sam_compare", description="SAM 对标（占位，未实现）")
-    p.add_argument("--inputs", required=True, help="输入参数 CSV（docs/sam/inputs_template.csv 格式）")
-    p.add_argument("--outputs", required=True, help="输出结果 CSV（docs/sam/outputs_template.csv 格式）")
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
+    p = argparse.ArgumentParser(prog="sam_compare", description="SAM 对标：逐指标比对 SAM 与本项目结果")
+    p.add_argument("--inputs", required=True, help="输入参数 CSV（docs/sam/inputs_template.csv 格式，需 SAM/ours 两行）")
+    p.add_argument("--outputs", required=True, help="输出结果 CSV（docs/sam/outputs_template.csv 格式，需 SAM/ours 两行）")
+    p.add_argument("--out", default=None, help="可选：把 Markdown 报告写入该路径")
     args = p.parse_args(argv)
     try:
         result = compare(args.inputs, args.outputs)
-    except NotImplementedError as exc:
-        print(f"[未实现] {exc}")
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"[对标失败] {exc}")
         return 2
-    print(result.to_markdown())
+    md = result.to_markdown()
+    print(md)
+    if args.out:
+        Path(args.out).write_text(md + "\n", encoding="utf-8")
     return 0 if result.all_ok else 1
 
 

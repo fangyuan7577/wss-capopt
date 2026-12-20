@@ -75,7 +75,10 @@ class SelfCheckReport:
 def check_energy_conservation(result: DispatchResult, rel_tol: float = 1e-6) -> CheckItem:
     """逐时校验：gen + 购电 + 放电 == 负荷 + 充电 + 上网 + 弃电。"""
     gen = np.asarray(result.gen_total_mw, dtype=float)
-    lhs = gen + result.grid_import_mwh + result.battery_discharge_mw
+    uns = getattr(result, "unserved_mwh", None)
+    if uns is None or len(uns) != len(gen):
+        uns = np.zeros_like(gen)
+    lhs = gen + result.grid_import_mwh + result.battery_discharge_mw + uns
     rhs = result.load_mw + result.battery_charge_mw + result.grid_export_mwh + result.curtail_mwh
     err = np.abs(lhs - rhs)
     scale = max(float(np.max(np.abs(rhs))) if len(rhs) else 0.0, 1.0)

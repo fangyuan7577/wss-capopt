@@ -28,6 +28,7 @@ def simulate_rule_dispatch(
     battery_power_mw: float = 0.0,
     battery_spec: BatterySpec | None = None,
     export_limit_mw: float | None = None,
+    import_limit_mw: float | None = None,
     price_import: np.ndarray | float = 0.65,
     price_export: np.ndarray | float = 0.35,
     year: int = 1,
@@ -51,9 +52,12 @@ def simulate_rule_dispatch(
     export = np.zeros(n)
     imp = np.zeros(n)
     to_load = np.zeros(n)
+    unserved = np.zeros(n)
 
     if export_limit_mw is None:
         export_limit_mw = np.inf
+    if import_limit_mw is None:
+        import_limit_mw = np.inf
 
     battery = None
     if battery_capacity_mwh > 0 and battery_power_mw > 0:
@@ -86,9 +90,11 @@ def simulate_rule_dispatch(
             allowed = min(surplus, export_limit_mw)
             export[t] = allowed
             curtail[t] = surplus - allowed
-        # 缺额购电
+        # 缺额购电（受电网受电容量 import_limit_mw 限制；超出部分记为失负荷 unserved）
         if deficit > 0:
-            imp[t] = deficit
+            allowed_imp = min(deficit, import_limit_mw)
+            imp[t] = allowed_imp
+            unserved[t] = deficit - allowed_imp
 
     hours = np.arange(n)
     annual_gen = float(gen.sum())
@@ -109,6 +115,7 @@ def simulate_rule_dispatch(
         curtail_mwh=curtail,
         grid_export_mwh=export,
         grid_import_mwh=imp,
+        unserved_mwh=unserved,
         annual_gen_mwh=annual_gen,
         annual_load_mwh=annual_load,
         annual_curtail_mwh=annual_curtail,

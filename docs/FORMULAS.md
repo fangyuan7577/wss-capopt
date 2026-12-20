@@ -53,6 +53,19 @@
 > 回归测试：`test_self_check.py::test_lcoe_uses_same_discount_period_as_cashflow`，
 > 自洽校验：`validation/self_check.py::check_lcoe_npv_irr_consistency`。
 
+## 电网并网容量约束（变压器 / 线路）
+
+> 把"电网"建模为一个有容量上限的双向接口：送出（上网）与受电（购电）各有上限。
+> 受电受限而无法满足的负荷记为**失负荷 unserved**，在能量守恒里显式计入、单独输出。
+
+| 规则 / 公式 | 源码 | 测试 |
+|---|---|---|
+| 送出（上网）上限：export_t = min(盈余, export_limit)；超出部分计弃电 | `dispatch/rules.py::simulate_rule_dispatch` | `test_grid_constraints.py::test_rule_export_limit_existing_behavior_unchanged` |
+| 受电上限：import_t = min(缺额, import_limit)；超出部分计失负荷 unserved | `dispatch/rules.py::simulate_rule_dispatch` | `test_grid_constraints.py::test_rule_import_limit_caps_purchase_and_records_unserved` |
+| 能量守恒扩展：gen+购电+放电+**失负荷** = 负荷+充电+上网+弃电 | `validation/self_check.py::check_energy_conservation` | `test_grid_constraints.py::test_unserved_included_in_energy_balance` |
+| MILP/LP 受电上限（imp≤import_limit），失负荷按高惩罚入目标后少供 | `optimization/milp.py::solve_dispatch_milp` | `test_grid_constraints.py::test_milp_import_limit` |
+| 联合优化受电上限（imp≤import_limit，惩罚 1e3 元/MWh） | `optimization/joint_opt.py::solve_joint_capacity_milp` | `test_grid_constraints.py::test_joint_opt_import_limit_runs` |
+
 ## 内部自洽校验（validation/self_check.py）
 
 | 校验项 | 源码 | 测试 |
@@ -101,6 +114,26 @@
 | 两阶段随机：概率加权追索 | `strategies/__init__.py::TwoStageStochasticStrategy` | `test_strategies.py::test_two_stage_weights_and_output` |
 | 场景扰动（风/光/荷，风-光负相关） | `uncertainty/scenarios.py::perturb_scenario` | `test_scenarios.py::test_perturb_nonnegative_and_shape` |
 | KMeans 场景缩减（簇占比=权重） | `uncertainty/scenarios.py::reduce_scenarios` | `test_scenarios.py::test_reduce_scenarios_k` |
+
+## 机组启停 / 0-1 互斥（unit commitment）
+
+> 默认调度为 LP（快）；`unit_commitment=True` 时加入 0-1 变量升级为 MILP。
+> 物理意义：同一时刻不能既充又放、既买又卖（避免用互斥套利钻空子）。
+
+| 规则 / 公式 | 源码 | 测试 |
+|---|---|---|
+| 充放互斥：chg≤P·u_chg, dis≤P·u_dis, u_chg+u_dis≤1 | `optimization/milp.py::solve_dispatch_milp`（`unit_commitment=True`） | `test_unit_commitment.py::test_uc_exclusive_charge_discharge` |
+| 购售互斥：imp≤M·u_imp, exp≤L·u_exp, u_imp+u_exp≤1 | `optimization/milp.py::solve_dispatch_milp` | `test_unit_commitment.py::test_uc_exclusive_import_export` |
+| 默认 LP 不启 0-1（保持既有口径与速度） | `optimization/milp.py` | `test_unit_commitment.py::test_uc_default_off_returns_none_flags` |
+
+## SAM 对标（validation/sam_compare.py）
+
+> 只做"固定容量 + 规则策略"的单场景对比；先校验两侧输入一致，再逐指标按阈值判定。
+
+| 规则 | 源码 | 测试 |
+|---|---|---|
+| 输入一致性校验（SAM/ours 同参数，不一致报错） | `validation/sam_compare.py::validate_inputs` | `test_sam_compare.py::test_inputs_mismatch_raises` |
+| 逐指标判定（年发电量 3% / LCOE 5% / NPV·IRR 定性） | `validation/sam_compare.py::compare` | `test_sam_compare.py::test_compare_close_results_pass` / `test_compare_large_deviation_fails` |
 
 ## 真实负荷（OPSD）
 

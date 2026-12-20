@@ -6,8 +6,21 @@
 目标函数（默认 max 净收益）：
     max  Σ_t [ price_export·exp_t - price_import·imp_t ]
     受约束：
-        gen_t + imp_t + dis_t = load_t + chg_t + exp_t + curtail_t   (功率平衡)
-        soc_t = soc_{t-1} + η_c·chg_t - dis_t/η_d                     (SOC 演进)
+        gen_t + imp_t + dis_t + uns_t = load_t + chg_t + exp_t + curtail_t  (功率平衡)
+        soc_t = soc_{t-1} + η_c·chg_t - dis_t/η_d                           (SOC 演进)
+
+模型性质
+--------
+默认求解为 **LP**（连续变量，快）。当传入 ``unit_commitment=True`` 时加入 0-1 整数变量，
+升级为真正的 **MILP**：
+
+    u_chg[t], u_dis[t] ∈ {0,1}   —— 充、放互斥（同一时刻不能既充又放，避免同时充放套利）
+    u_imp[t], u_exp[t] ∈ {0,1}   —— 购、售互斥（同一时刻不能既买电又卖电）
+
+    chg[t] ≤ P·u_chg[t],   dis[t] ≤ P·u_dis[t],   u_chg[t]+u_dis[t] ≤ 1
+    imp[t] ≤ M·u_imp[t],   exp[t] ≤ L·u_exp[t],   u_imp[t]+u_exp[t] ≤ 1
+
+启停（互斥开合）在物理上更真实，但会显著增加求解时间。默认关闭，保持既有 LP 口径。
 
 若未装 Pyomo/highspy，``solve_dispatch_milp`` 会抛出 ImportError 并提示
 改用 capacity_scan.capacity_scan。
@@ -29,6 +42,12 @@ class MILPResult:
     curtail_mw: np.ndarray
     objective: float
     status: str
+    unserved_mw: np.ndarray | None = None   # 受电容量不足时的失负荷（无 import 上限时为 0）
+    # 0-1 启停状态（仅在 unit_commitment=True 时返回；否则为 None）
+    u_charge: np.ndarray | None = None
+    u_discharge: np.ndarray | None = None
+    u_import: np.ndarray | None = None
+    u_export: np.ndarray | None = None
 
 
 def solve_dispatch_milp(
@@ -45,11 +64,13 @@ def solve_dispatch_milp(
     soc_max: float = 0.90,
     initial_soc: float = 0.50,
     export_limit_mw: float | None = None,
+    import_limit_mw: float | None = None,
+    unit_commitment: bool = False,
 ) -> MILPResult:
-    """给定固定容量，求最优经济调度（线性规划，无需整数变量）。
+    """给定固定容量，求最优经济调度。
 
-    注：本模型为 LP（连续变量），MILP 整数部分留给"机组启停/投资 0-1"扩展；
-    当前先用 LP 版本对标，命名保留 milp 以便后续加 0-1 变量。
+    unit_commitment=True 时加入 0-1 互斥变量（充放互斥 + 购售互斥），成为真正的 MILP；
+    否则为纯 LP。默认 False，保持既有口径与速度。
     """
     try:
         import pyomo.environ as pyo
@@ -71,15 +92,29 @@ def solve_dispatch_milp(
 
     m.chg = pyo.Var(m.T, bounds=(0, battery_power_mw))
     m.dis = pyo.Var(m.T, bounds=(0, battery_power_mw))
-    m.imp = pyo.Var(m.T, bounds=(0, None))
+    imp_ub = float(import_limit_mw) if import_limit_mw is not None else None
+    m.imp = pyo.Var(m.T, bounds=(0, imp_ub))
     limit = float(export_limit_mw) if export_limit_mw is not None else 1e9
     m.exp = pyo.Var(m.T, bounds=(0, limit))
     m.cur = pyo.Var(m.T, bounds=(0, None))
     m.soc = pyo.Var(m.T, bounds=(battery_capacity_mwh * soc_min, battery_capacity_mwh * soc_max))
 
+    # 受电容量受限时，允许电网少供（失负荷），需引入 unserved 变量并计入平衡式；
+    # 失负荷按一个远高于购电价的高惩罚成本计入目标，避免优化器滥用失负荷。
+    limited_import = import_limit_mw is not None
+    if limited_import:
+        m.uns = pyo.Var(m.T, bounds=(0, None))
+        unserved_penalty = 1e3  # 元/MWh 惩罚，远高于任何合理购电价
+    else:
+        m.uns = None
+        unserved_penalty = 0.0
+
     eta = np.sqrt(round_trip_efficiency)
 
     def balance_rule(m, t):
+        if m.uns is not None:
+            return (wind[t] + pv[t] + m.imp[t] + m.dis[t] + m.uns[t]
+                    == load[t] + m.chg[t] + m.exp[t] + m.cur[t])
         return wind[t] + pv[t] + m.imp[t] + m.dis[t] == load[t] + m.chg[t] + m.exp[t] + m.cur[t]
 
     def soc_rule(m, t):
@@ -90,8 +125,29 @@ def solve_dispatch_milp(
     m.balance = pyo.Constraint(m.T, rule=balance_rule)
     m.soc_balance = pyo.Constraint(m.T, rule=soc_rule)
 
+    # ---- 可选：0-1 启停（互斥）约束 ----
+    if unit_commitment:
+        big_m = 1e6
+        exp_cap = limit if limit < big_m else big_m
+        imp_cap = imp_ub if imp_ub is not None else big_m
+        m.u_chg = pyo.Var(m.T, domain=pyo.Binary)
+        m.u_dis = pyo.Var(m.T, domain=pyo.Binary)
+        m.u_imp = pyo.Var(m.T, domain=pyo.Binary)
+        m.u_expv = pyo.Var(m.T, domain=pyo.Binary)
+        m.c_chg_ub = pyo.Constraint(m.T, rule=lambda m, t: m.chg[t] <= battery_power_mw * m.u_chg[t])
+        m.c_dis_ub = pyo.Constraint(m.T, rule=lambda m, t: m.dis[t] <= battery_power_mw * m.u_dis[t])
+        m.c_cd_excl = pyo.Constraint(m.T, rule=lambda m, t: m.u_chg[t] + m.u_dis[t] <= 1)
+        m.c_imp_ub = pyo.Constraint(m.T, rule=lambda m, t: m.imp[t] <= imp_cap * m.u_imp[t])
+        m.c_exp_ub = pyo.Constraint(m.T, rule=lambda m, t: m.exp[t] <= exp_cap * m.u_expv[t])
+        m.c_ie_excl = pyo.Constraint(m.T, rule=lambda m, t: m.u_imp[t] + m.u_expv[t] <= 1)
+    else:
+        m.u_chg = m.u_dis = m.u_imp = m.u_expv = None
+
     def obj_rule(m):
-        return sum(pe[t] * 1e3 * m.exp[t] - pi[t] * 1e3 * m.imp[t] for t in m.T)
+        base = sum(pe[t] * 1e3 * m.exp[t] - pi[t] * 1e3 * m.imp[t] for t in m.T)
+        if m.uns is not None:
+            base -= unserved_penalty * sum(m.uns[t] for t in m.T)
+        return base
 
     m.obj = pyo.Objective(rule=obj_rule, sense=pyo.maximize)
 
@@ -103,6 +159,10 @@ def solve_dispatch_milp(
     # 调用方（如 MPC）会捕获该异常并降级为规则策略，且降级会发 RuntimeWarning。
     if status not in ("optimal", "locallyOptimal"):
         raise RuntimeError(f"MILP 求解未达最优：{status}（求解器可用性/模型规模需排查）")
+
+    def _vals(var):
+        return np.array([pyo.value(var[t]) for t in m.T]) if var is not None else None
+
     return MILPResult(
         charge_mw=np.array([pyo.value(m.chg[t]) for t in m.T]),
         discharge_mw=np.array([pyo.value(m.dis[t]) for t in m.T]),
@@ -112,4 +172,9 @@ def solve_dispatch_milp(
         curtail_mw=np.array([pyo.value(m.cur[t]) for t in m.T]),
         objective=pyo.value(m.obj),
         status=status,
+        unserved_mw=(np.array([pyo.value(m.uns[t]) for t in m.T]) if m.uns is not None else None),
+        u_charge=_vals(m.u_chg),
+        u_discharge=_vals(m.u_dis),
+        u_import=_vals(m.u_imp),
+        u_export=_vals(m.u_expv),
     )

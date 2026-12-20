@@ -138,6 +138,7 @@ def solve_joint_capacity_milp(
     soc_max_frac: float = 0.90,
     initial_soc_frac: float = 0.50,
     export_limit_mw: float | None = None,
+    import_limit_mw: float | None = None,
     time_limit_s: float = 120.0,
     include_environmental: bool = False,
 ) -> JointOptResult:
@@ -224,16 +225,29 @@ def solve_joint_capacity_milp(
     # ---- 运行变量 ----
     m.chg = pyo.Var(m.D, m.H, bounds=(0, None))
     m.dis = pyo.Var(m.D, m.H, bounds=(0, None))
-    m.imp = pyo.Var(m.D, m.H, bounds=(0, None))
+    imp_ub = float(import_limit_mw) if import_limit_mw is not None else None
+    m.imp = pyo.Var(m.D, m.H, bounds=(0, imp_ub))
     exp_ub = float(export_limit_mw) if export_limit_mw is not None else 1e6
     m.exp = pyo.Var(m.D, m.H, bounds=(0, exp_ub))
     m.cur = pyo.Var(m.D, m.H, bounds=(0, None))
     m.soc = pyo.Var(m.D, m.H, bounds=(0, None))
 
+    # 受电容量受限时允许失负荷（高惩罚计入目标），否则不加该变量
+    limited_import = import_limit_mw is not None
+    if limited_import:
+        m.uns = pyo.Var(m.D, m.H, bounds=(0, None))
+        unserved_penalty = 1e3  # 元/MWh
+    else:
+        m.uns = None
+        unserved_penalty = 0.0
+
     # ---- 约束 ----
     def balance_rule(m, d, t):
         wind_gen = wind_unit_by_day[d, t] * cap_wind
         pv_gen = pv_unit_by_day[d, t] * cap_pv
+        if m.uns is not None:
+            return (wind_gen + pv_gen + m.imp[d, t] + m.dis[d, t] + m.uns[d, t]
+                    == load_by_day[d, t] + m.chg[d, t] + m.exp[d, t] + m.cur[d, t])
         return wind_gen + pv_gen + m.imp[d, t] + m.dis[d, t] == load_by_day[d, t] + m.chg[d, t] + m.exp[d, t] + m.cur[d, t]
 
     # 充放功率上限：chg ≤ battery_power_ratio * cap_bat
@@ -268,6 +282,10 @@ def solve_joint_capacity_milp(
             )
             for d in m.D for t in m.H
         )
+        if m.uns is not None:
+            operating -= unserved_penalty * sum(
+                day_weights[d] * m.uns[d, t] for d in m.D for t in m.H
+            )
         # 环境收益：仅对上网电量计（env_per_mwh=0 时该项为 0，等价于不加）
         if env_per_mwh:
             env = env_per_mwh * sum(day_weights[d] * m.exp[d, t] for d in m.D for t in m.H)
@@ -327,6 +345,10 @@ def solve_joint_capacity_milp(
         day_dis = np.array([pyo.value(m.dis[d, t]) for t in range(H)])
         day_exp = np.array([pyo.value(m.exp[d, t]) for t in range(H)])
         day_soc = np.array([pyo.value(m.soc[d, t]) for t in range(H)])
+        day_uns = (
+            np.array([pyo.value(m.uns[d, t]) for t in range(H)]) if m.uns is not None
+            else np.zeros(H)
+        )
         total_gen += wgt * day_gen.sum()
         total_cur += wgt * day_cur.sum()
         total_load += wgt * load_by_day[d].sum()
@@ -348,6 +370,7 @@ def solve_joint_capacity_milp(
                 "export_mw": day_exp,
                 "curtail_mw": day_cur,
                 "soc_mwh": day_soc,
+                "unserved_mw": day_uns,
             }
         )
 
