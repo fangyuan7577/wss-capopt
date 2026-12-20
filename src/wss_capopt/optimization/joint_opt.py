@@ -232,11 +232,13 @@ def solve_joint_capacity_milp(
     m.cur = pyo.Var(m.D, m.H, bounds=(0, None))
     m.soc = pyo.Var(m.D, m.H, bounds=(0, None))
 
-    # 受电容量受限时允许失负荷（高惩罚计入目标），否则不加该变量
+    # 受电容量受限时允许失负荷（高惩罚计入目标），否则不加该变量。
+    # 惩罚须高于任何可能购电价（峰电价可达 1.2 元/kWh=1200 元/MWh），否则会误甩负荷。
+    # pi_arr 单位元/kWh，×1e3 换成元/MWh 再取 100 倍余量。
     limited_import = import_limit_mw is not None
     if limited_import:
         m.uns = pyo.Var(m.D, m.H, bounds=(0, None))
-        unserved_penalty = 1e3  # 元/MWh
+        unserved_penalty = max(1.0e3, 100.0 * float(np.max(pi_arr)) * 1e3)
     else:
         m.uns = None
         unserved_penalty = 0.0
@@ -309,6 +311,11 @@ def solve_joint_capacity_milp(
         pass
     results = solver.solve(m)
     status = str(results.solver.termination_condition)
+    # 求解未达最优必须显式报错（不许把不可行/超时/空解当结果返回，见 AGENTS 四.6）。
+    if status not in ("optimal", "locallyOptimal"):
+        raise RuntimeError(
+            f"联合优化求解未达最优：{status}（可尝试增大 time_limit_s、减少代表日或档位数）"
+        )
 
     # ---- 提取 ----
     def sel(levels, setn, var):

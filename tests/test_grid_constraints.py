@@ -74,6 +74,28 @@ def test_milp_import_limit():
     assert np.allclose(r.unserved_mw, 3.0)
 
 
+def test_milp_high_price_does_not_shed_load():
+    """回归：峰电价(1.2元/kWh=1200元/MWh)不得因失负荷惩罚过低而误甩负荷。
+
+    历史 bug：unserved_penalty 固定 1e3 元/MWh，低于峰电价，优化器会甩负荷冒充收益；
+    且 pi 单位是元/kWh 需 ×1e3。修复后：宽松受电上限时必须全部买电、零失负荷。
+    """
+    pytest.importorskip("pyomo")
+    from wss_capopt.optimization.milp import solve_dispatch_milp
+
+    n = 3
+    wind = np.zeros(n)
+    pv = np.zeros(n)
+    load = np.full(n, 5.0)
+    r = solve_dispatch_milp(
+        wind_mw=wind, pv_mw=pv, load_mw=load,
+        battery_capacity_mwh=0, battery_power_mw=0,
+        price_import=1.2, price_export=0.1, import_limit_mw=100.0,
+    )
+    assert np.allclose(r.import_mw, 5.0), f"峰电价应全部购电，实际 {r.import_mw.tolist()}"
+    assert r.unserved_mw is not None and np.allclose(r.unserved_mw, 0.0), "不应甩负荷"
+
+
 def test_joint_opt_import_limit_runs():
     pytest.importorskip("pyomo")
     from wss_capopt.optimization.joint_opt import solve_joint_capacity_milp

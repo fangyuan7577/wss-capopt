@@ -196,8 +196,8 @@ def main() -> None:
             )
 
             try:
-                with tempfile.TemporaryDirectory() as td:
-                    td = Path(td)
+                with tempfile.TemporaryDirectory() as _tmp:
+                    td = Path(_tmp)  # 不要覆盖 _tmp 本身，否则退出时目录不会被清理
                     p_in = td / "inputs.csv"
                     p_out = td / "outputs.csv"
                     p_in.write_bytes(sam_in_file.getvalue())

@@ -100,11 +100,14 @@ def solve_dispatch_milp(
     m.soc = pyo.Var(m.T, bounds=(battery_capacity_mwh * soc_min, battery_capacity_mwh * soc_max))
 
     # 受电容量受限时，允许电网少供（失负荷），需引入 unserved 变量并计入平衡式；
-    # 失负荷按一个远高于购电价的高惩罚成本计入目标，避免优化器滥用失负荷。
+    # 失负荷按一个**远高于任何可能购电价**的高惩罚成本计入目标，避免优化器用"甩负荷"替代购电。
+    # 注意：不能写死 1e3——峰电价可达 1.2 元/kWh=1200 元/MWh，会盖过惩罚导致误甩负荷。
+    # pi 单位是元/kWh，须先 ×1e3 换成元/MWh，再取 100 倍余量。
+    # 取 max(1000, 100×最大购电价[元/MWh])，保证甩负荷永远比购电贵。
     limited_import = import_limit_mw is not None
     if limited_import:
         m.uns = pyo.Var(m.T, bounds=(0, None))
-        unserved_penalty = 1e3  # 元/MWh 惩罚，远高于任何合理购电价
+        unserved_penalty = max(1.0e3, 100.0 * float(max(pi)) * 1e3)
     else:
         m.uns = None
         unserved_penalty = 0.0

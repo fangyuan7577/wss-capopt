@@ -55,11 +55,19 @@ def _read_csv_any(path: str | Path) -> tuple[list[str], list[list[str]]]:
     return header, rows[1:]
 
 
-def _find_col(header: list[str], *keywords: str, require: bool = True) -> int | None:
-    """按关键字（全部不区分大小写包含）找列下标，取第一个命中。"""
+def _find_col(
+    header: list[str], *keywords: str, require: bool = True,
+    exclude: tuple[str, ...] = (),
+) -> int | None:
+    """按关键字（全部不区分大小写包含）找列下标，取第一个命中。
+
+    ``exclude`` 中的关键字任一命中即跳过该列（用于排除 wind_dir/wind_direction 等）。
+    """
     low = [h.lower() for h in header]
     for i, h in enumerate(low):
         if all(k.lower() in h for k in keywords):
+            if any(x.lower() in h for x in exclude):
+                continue
             return i
     if require:
         raise ValueError(f"CSV 缺少包含 {keywords} 的列，现有列：{header}")
@@ -90,6 +98,15 @@ class LoadedWeather:
     notes: list[str]
 
 
+def _sort_rows_by_time(header: list[str], rows: list[list[str]], ci_time: int) -> tuple[list[list[str]], bool]:
+    """按时间列排序行（尽量 ISO 字符串可直接字典序比较）。返回 (rows, 是否发生过重排)。"""
+    def key(r):
+        return (r[ci_time] or "").strip()
+
+    ordered = sorted(rows, key=key)
+    return ordered, ordered != rows
+
+
 def load_weather_csv(
     path: str | Path,
     *,
@@ -106,13 +123,25 @@ def load_weather_csv(
         ci_time = _find_col(header, "timestamp", require=False)
     if ci_time is None:
         ci_time = _find_col(header, "date")
+    # 按时间排序，避免用户 CSV 乱序导致与 SAM 侧时间轴错位
+    rows, reordered = _sort_rows_by_time(header, rows, ci_time)
+    if reordered:
+        notes.append("已按时间列重新排序（原文件时间非升序）。")
     ci_ghi = _find_col(header, "ghi", require=False)
     if ci_ghi is None:
         ci_ghi = _find_col(header, "shortwave")
     ci_temp = _find_col(header, "temp")
-    ci_wind100 = _find_col(header, "wind", "100", require=False)
-    ci_wind10 = _find_col(header, "wind", "10", require=False) if ci_wind100 is None else None
-    ci_wdir = _find_col(header, "wind_dir", require=False)
+    # 风速列必须排除风向列（wind_dir / wind_direction / wd 等），否则会把风向当风速
+    _wind_excl = ("dir", "wd", "direction")
+    ci_wind100 = _find_col(header, "wind", "100", require=False, exclude=_wind_excl)
+    ci_wind10 = (
+        _find_col(header, "wind", "10", require=False, exclude=_wind_excl)
+        if ci_wind100 is None else None
+    )
+    # 风向列（可无）：优先 wind_dir/wind_direction，再次 wd
+    ci_wdir = _find_col(header, "wind", "dir", require=False)
+    if ci_wdir is None:
+        ci_wdir = _find_col(header, "wind_direction", require=False)
     if ci_wdir is None:
         ci_wdir = _find_col(header, "wd", require=False)
 
@@ -120,7 +149,11 @@ def load_weather_csv(
     ghi = _interp_nan([_to_float(r[ci_ghi]) for r in rows])
     temp = _interp_nan([_to_float(r[ci_temp]) for r in rows])
 
-    wind_header_low = header[ci_wind100 if ci_wind100 is not None else ci_wind10].lower()
+    if ci_wind100 is None and ci_wind10 is None:
+        raise ValueError(f"CSV 缺少风速列（需含 wind+100 或 wind+10，且不能只是风向列），现有列：{header}")
+
+    wind_col = ci_wind100 if ci_wind100 is not None else ci_wind10
+    wind_header_low = header[wind_col].lower()
     kmh = "km/h" in wind_header_low or "kmh" in wind_header_low
     factor = 1.0 / 3.6 if kmh else 1.0
     if ci_wind100 is not None:
@@ -128,8 +161,6 @@ def load_weather_csv(
         wind10 = wind100.copy()
         notes.append(f"风速取 100m 列，单位按 {'km/h→m/s' if kmh else 'm/s'}。")
     else:
-        if ci_wind10 is None:
-            raise ValueError(f"CSV 缺少风速列（需含 wind+100 或 wind+10），现有列：{header}")
         wind10 = _interp_nan([_to_float(r[ci_wind10]) for r in rows]) * factor
         # 只有 10m 风速：用对数律外推到 100m
         from ..models.wind import wind_shear_log_law
@@ -162,6 +193,14 @@ def load_load_csv(path: str | Path, *, column_hint: str = "load") -> np.ndarray:
         if len(header) < 2:
             raise ValueError(f"负荷 CSV 列不足，现有列：{header}")
         ci = 1
+    # 若存在时间列则按时间排序，保证与气象/ SAM 时间轴对齐
+    ci_time = _find_col(header, "time", require=False)
+    if ci_time is None:
+        ci_time = _find_col(header, "timestamp", require=False)
+    if ci_time is None:
+        ci_time = _find_col(header, "date", require=False)
+    if ci_time is not None and ci_time != ci:
+        rows, _ = _sort_rows_by_time(header, rows, ci_time)
     is_kw = "kw" in header[ci].lower() and "mwh" not in header[ci].lower()
     vals = _interp_nan([_to_float(r[ci]) for r in rows])
     if is_kw:

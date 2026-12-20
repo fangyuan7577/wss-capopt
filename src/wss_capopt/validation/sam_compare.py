@@ -63,9 +63,10 @@ class SamCompareResult:
             "|---|---|---:|---:|---:|---:|:--:|",
         ]
         for r in self.rows:
+            rel_txt = "—" if not np.isfinite(r.rel_diff) else f"{r.rel_diff*100:.2f}%"
             lines.append(
                 f"| {r.metric} | {r.unit} | {r.sam_value:,.4f} | {r.ours_value:,.4f} "
-                f"| {r.abs_diff:,.4f} | {r.rel_diff*100:.2f}% | {r.verdict} |"
+                f"| {r.abs_diff:,.4f} | {rel_txt} | {r.verdict} |"
             )
         return "\n".join(lines)
 
@@ -201,9 +202,11 @@ def _compare_rows(case_name: str, sam: dict, ours: dict) -> SamCompareResult:
         abs_diff = ov - sv
         if orient == "abs":
             rel_diff = abs(abs_diff)
+        elif abs(sv) < 1e-12:
+            # SAM 基准为 0 而 ours 非 0：相对差不成立，用绝对差判断（避免 1e15 这种无意义数）
+            rel_diff = float("inf") if abs(abs_diff) > 1e-9 else 0.0
         else:
-            denom = max(abs(sv), 1e-12)
-            rel_diff = abs(abs_diff) / denom
+            rel_diff = abs(abs_diff) / abs(sv)
 
         thr = DEFAULT_THRESHOLDS.get(metric)
         if metric in ("npv", "irr"):
@@ -293,19 +296,16 @@ def run_ours_from_inputs(inputs: dict) -> dict:
         capex_storage_per_mwh=capex_b, capex_storage_per_mw=capex_bp,
         price_import=price_import, price_export=price_export,
     )
-    # 年运维：优先用用户给的绝对年运维额，否则按 capex 比例
-    if opex_annual is not None:
-        opex = float(opex_annual)
-        econ = EconomicParams(**{**econ.__dict__, "opex_fraction": 0.0})
-    else:
-        opex = None
+    # 年运维：优先用用户给的绝对年运维额，否则按 capex 比例（econ.opex_fraction）
+    opex_annual_value = float(opex_annual) if opex_annual is not None else None
 
     yearly_net = dispatch_revenue(d, econ.price_import, econ.price_export)
     annual_energy = np.array([d.annual_gen_mwh * (1 - 0.005) ** (y - 1) for y in range(1, life + 1)])
+    yearly_opex_value = opex_annual_value if opex_annual_value is not None else capex * econ.opex_fraction
     cf = compute_cashflow(
         capex=capex,
         yearly_revenue=np.full(life, yearly_net),
-        yearly_opex=np.full(life, opex if opex is not None else capex * econ.opex_fraction),
+        yearly_opex=np.full(life, yearly_opex_value),
         annual_energy_mwh=annual_energy,
         discount_rate=discount,
         life_years=life,
@@ -420,8 +420,9 @@ def run_ours_from_series(
     if load_csv is not None:
         load_mw = load_load_csv(load_csv)
         if len(load_mw) != n:
+            src_desc = "气象文件" if weather_csv is not None else "合成气象序列"
             raise ValueError(
-                f"负荷行数({len(load_mw)}) 与气象行数({n}) 不一致，请对齐时间轴后再上传。"
+                f"负荷行数({len(load_mw)}) 与{src_desc}行数({n}) 不一致，请对齐时间轴后再上传。"
             )
         notes.append(f"已用你上传的负荷文件（{n} 小时，年电量 {float(np.sum(load_mw)):.0f} MWh）。")
     else:

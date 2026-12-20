@@ -50,6 +50,56 @@ def test_load_weather_csv_kmh_converted(tmp_path):
     assert np.allclose(ms, kmh, rtol=1e-6)
 
 
+def test_wind_direction_not_mistaken_for_speed(tmp_path):
+    """回归：风向列在风速列前面时，不得把风向当风速（曾把 180° 当 180 m/s）。"""
+    p = tmp_path / "wdir_first.csv"
+    p.write_text(
+        "time,ghi,temp,wind_direction_100m,wind_speed_100m\n"
+        "2024-01-01T00:00,500,10,180,8.0\n"
+        "2024-01-01T01:00,500,10,190,9.0\n",
+        encoding="utf-8",
+    )
+    wl = load_weather_csv(p)
+    assert np.allclose(wl.series.wind_speed_100m, [8.0, 9.0])
+    assert np.allclose(wl.series.wind_dir_100m, [180.0, 190.0])
+
+
+def test_only_wind_direction_column_raises(tmp_path):
+    """回归：只有风向列、没有风速列时必须报错，不能拿风向当风速。"""
+    p = tmp_path / "only_dir.csv"
+    p.write_text(
+        "time,ghi,temp,wind_dir_10m\n2024-01-01T00:00,500,10,180\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="风速"):
+        load_weather_csv(p)
+
+
+def test_weather_unsorted_rows_are_sorted(tmp_path):
+    """回归：时间乱序的 CSV 必须按时间排序，否则与 SAM 时间轴错位。"""
+    p = tmp_path / "unsorted.csv"
+    p.write_text(
+        "time,ghi,temp,wind_speed_100m\n"
+        "2024-01-01T02:00,300,9,7.0\n"
+        "2024-01-01T00:00,500,10,8.0\n"
+        "2024-01-01T01:00,400,11,9.0\n",
+        encoding="utf-8",
+    )
+    wl = load_weather_csv(p)
+    assert list(wl.series.times) == [
+        "2024-01-01T00:00", "2024-01-01T01:00", "2024-01-01T02:00",
+    ]
+    assert np.allclose(wl.series.ghi_wm2, [500.0, 400.0, 300.0])
+
+
+def test_load_csv_unsorted_rows_are_sorted(tmp_path):
+    p = tmp_path / "load_unsorted.csv"
+    p.write_text(
+        "time,load_mw\n2024-01-01T02:00,70\n2024-01-01T00:00,50\n2024-01-01T01:00,60\n",
+        encoding="utf-8",
+    )
+    assert np.allclose(load_load_csv(p), [50.0, 60.0, 70.0])
+
+
 def test_load_load_csv_mw(tmp_path):
     arr = load_load_csv(_write_load(tmp_path))
     assert len(arr) == 48
