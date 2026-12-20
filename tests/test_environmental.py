@@ -5,8 +5,8 @@ import pytest
 from wss_capopt.config import EconomicParams
 
 pytest.importorskip("pyomo")
-from wss_capopt.optimization.joint_opt import solve_joint_capacity_milp  # noqa: E402
 from wss_capopt.optimization.capacity_scan import evaluate_capacity_point  # noqa: E402
+from wss_capopt.optimization.joint_opt import solve_joint_capacity_milp  # noqa: E402
 
 
 def _econ():

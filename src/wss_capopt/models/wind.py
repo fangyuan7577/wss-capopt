@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..config import AIR_DENSITY_STANDARD, GRAVITY, SECONDS_PER_HOUR
+from ..config import AIR_DENSITY_STANDARD
 
 # 通用气体常数（干空气，J/(kg·K)）
 R_DRY_AIR = 287.05

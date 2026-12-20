@@ -33,11 +33,20 @@ def ensure_ascii_tempdir() -> tempfile.tempdir:
     返回实际使用的临时目录字符串。
     """
     current = tempfile.gettempdir()
-    try:
-        current.encode("ascii")
+
+    def _is_ascii(path: str) -> bool:
+        try:
+            path.encode("ascii")
+            return True
+        except UnicodeEncodeError:
+            return False
+
+    # ★ 必须同时检查短路径与真实（长）路径。Windows 下 gettempdir() 可能返回
+    # 8.3 短名（如 ADMIN~1，纯 ASCII），但 PyPSA/HiGHS 落盘时按长名解析，
+    # 若长名含中文（如 Admin（无密码））就会"文件写入成功却读不到"、静默返回
+    # Empty 模型。只有短路径与 realpath 都是 ASCII 才可放行。
+    if _is_ascii(current) and _is_ascii(os.path.realpath(current)):
         return current  # 已是 ASCII，直接用
-    except UnicodeEncodeError:
-        pass
 
     candidates = []
     if os.name == "nt":
@@ -46,6 +55,8 @@ def ensure_ascii_tempdir() -> tempfile.tempdir:
     else:
         candidates = ["/tmp"]
     for c in candidates:
+        if not (_is_ascii(c) and _is_ascii(os.path.realpath(c))):
+            continue  # 候选目录本身也含非 ASCII（如根目录名带中文）则跳过
         try:
             os.makedirs(c, exist_ok=True)
             probe = os.path.join(c, ".wss_probe")
@@ -200,7 +211,6 @@ def _solve_pypsa(case: dict) -> dict:
     import pypsa
 
     T = case["T"]
-    h = np.arange(T) % 24
     eta = np.sqrt(case["rte"])
 
     n = pypsa.Network()

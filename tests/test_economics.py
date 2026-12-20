@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from wss_capopt.economics.metrics import irr, lcoe, payback_period, compute_cashflow
+from wss_capopt.economics.metrics import compute_cashflow, irr, lcoe, payback_period
 
 
 def test_irr_known_case():

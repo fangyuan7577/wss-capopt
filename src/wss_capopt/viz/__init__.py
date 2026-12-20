@@ -7,9 +7,9 @@ charts 仅依赖 plotly + numpy，可在 notebook 或 pytest 中直接调用生�
 """
 from .charts import (
     capacity_heatmap,
+    curtailment_profile,
     dispatch_profile,
     revenue_waterfall,
-    curtailment_profile,
     tornado_chart,
 )
 

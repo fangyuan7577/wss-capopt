@@ -11,8 +11,8 @@ from wss_capopt.optimization.joint_opt import (
 )
 
 pyo = pytest.importorskip("pyomo")
-from wss_capopt.optimization.joint_opt import solve_joint_capacity_milp  # noqa: E402
 from wss_capopt.config import EconomicParams  # noqa: E402
+from wss_capopt.optimization.joint_opt import solve_joint_capacity_milp  # noqa: E402
 
 
 def test_crf_zero_rate():

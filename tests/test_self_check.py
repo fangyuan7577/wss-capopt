@@ -2,7 +2,6 @@
 import numpy as np
 import pytest
 
-from wss_capopt.config import BatterySpec
 from wss_capopt.dispatch.rules import simulate_rule_dispatch
 from wss_capopt.validation.self_check import (
     check_curtailment_consistency,

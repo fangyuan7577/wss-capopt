@@ -24,9 +24,9 @@ _SRC = Path(__file__).resolve().parents[2]
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from wss_capopt.config import RunConfig, EconomicParams  # noqa: E402
-from wss_capopt.pipeline import run_scenario  # noqa: E402
+from wss_capopt.config import EconomicParams, RunConfig  # noqa: E402
 from wss_capopt.optimization.capacity_scan import capacity_scan  # noqa: E402
+from wss_capopt.pipeline import run_scenario  # noqa: E402
 from wss_capopt.viz import charts  # noqa: E402
 
 
@@ -104,7 +104,12 @@ def main() -> None:
     # ---- 策略对比 ----
     st.subheader("运行策略对比")
     if st.button("对比 规则 / MPC / 两阶段随机"):
-        from wss_capopt.strategies import MPCStrategy, RuleStrategy, TwoStageStochasticStrategy, compare_strategies
+        from wss_capopt.strategies import (
+            MPCStrategy,
+            RuleStrategy,
+            TwoStageStochasticStrategy,
+            compare_strategies,
+        )
         from wss_capopt.uncertainty import build_scenario_set
 
         with st.spinner("策略对比计算中…"):

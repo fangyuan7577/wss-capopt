@@ -82,7 +82,7 @@ def tornado_chart(entries, title="敏感性龙卷风图"):
     lows = [e.npv_low for e in entries]
     highs = [e.npv_high for e in entries]
     fig = go.Figure()
-    fig.add_trace(go.Bar(y=names, x=[l - base for l in lows], orientation="h", name="低值"))
+    fig.add_trace(go.Bar(y=names, x=[lo - base for lo in lows], orientation="h", name="低值"))
     fig.add_trace(go.Bar(y=names, x=[h - base for h in highs], orientation="h", name="高值"))
     fig.update_layout(barmode="overlay", title=title, xaxis_title="NPV 变化 (元)", template="plotly_white")
     return fig

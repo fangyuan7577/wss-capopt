@@ -15,8 +15,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..config import BatterySpec
-from ..dispatch.simulator import DispatchResult
 from ..dispatch.rules import simulate_rule_dispatch
+from ..dispatch.simulator import DispatchResult
 from ..models.storage import BatterySimulator
 
 

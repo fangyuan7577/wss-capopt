@@ -60,7 +60,6 @@ def simulate_rule_dispatch(
         battery = BatterySimulator(battery_spec, battery_capacity_mwh, battery_power_mw, year=year)
 
     for t in range(n):
-        net = gen[t] - load[t]
         # 先满足直供
         direct = min(gen[t], load[t])
         to_load[t] = direct
@@ -95,7 +94,6 @@ def simulate_rule_dispatch(
     annual_gen = float(gen.sum())
     annual_load = float(load.sum())
     annual_curtail = float(curtail.sum())
-    annual_export = float(export.sum())
     annual_import = float(imp.sum())
 
     return DispatchResult(

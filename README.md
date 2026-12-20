@@ -183,6 +183,8 @@ wss-capopt/
 - [x] **看板支持策略对比与融资口径**
 - [ ] **SAM 对标 —— 完整对标待补**（外部依赖；接口与字段模板已就绪，见 [`docs/SAM_BENCHMARK.md`](docs/SAM_BENCHMARK.md)）
 
+累计变更记录见 [`CHANGELOG.md`](CHANGELOG.md)。
+
 ---
 
 ## 许可

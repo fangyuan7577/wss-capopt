@@ -7,8 +7,6 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import numpy as np
 
 from ..config import RunConfig
@@ -18,8 +16,7 @@ from ..data_sources.openmeteo import (
     wind_output_from_weather,
 )
 from ..dispatch.rules import dispatch_revenue, simulate_rule_dispatch
-from ..dispatch.simulator import DispatchResult
-from ..economics.metrics import CashFlowResult, compute_cashflow
+from ..economics.metrics import compute_cashflow
 from ..models.load import LoadSpec, generate_load_series
 from . import ScenarioResult
 

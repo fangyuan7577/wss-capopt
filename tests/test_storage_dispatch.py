@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from wss_capopt.models.storage import BatterySimulator
 from wss_capopt.config import BatterySpec
-from wss_capopt.dispatch.rules import simulate_rule_dispatch, dispatch_revenue
+from wss_capopt.dispatch.rules import dispatch_revenue, simulate_rule_dispatch
+from wss_capopt.models.storage import BatterySimulator
 
 
 def test_battery_charge_respects_soc_max():

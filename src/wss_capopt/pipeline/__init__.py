@@ -5,17 +5,17 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
 from ..config import RunConfig
-from ..models import wind as wind_model
-from ..models import pv as pv_model
-from ..models import load as load_model
-from ..dispatch.rules import simulate_rule_dispatch, dispatch_revenue
+from ..dispatch.rules import dispatch_revenue, simulate_rule_dispatch
 from ..dispatch.simulator import DispatchResult
 from ..economics.metrics import CashFlowResult, compute_cashflow
+from ..models import load as load_model
+from ..models import pv as pv_model
+from ..models import wind as wind_model
 
 
 @dataclass
@@ -87,7 +87,6 @@ def run_scenario(
         rated_speed=config.turbine.rated_speed,
         cut_out_speed=config.turbine.cut_out_speed,
     )
-    n_turbines = max(int(round(wind_mw / config.turbine.rated_power_mw)), 1)
     wind_unit = wind_model.wind_power_output(
         ws_hub, pc, n_turbines=1, air_density=1.225, density_correction=True
     )

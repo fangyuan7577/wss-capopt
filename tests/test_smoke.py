@@ -3,7 +3,18 @@
 
 def test_imports():
     import wss_capopt  # noqa: F401
-    from wss_capopt import config, models, economics, dispatch, optimization, strategies, uncertainty, viz, pipeline, cli  # noqa: F401
+    from wss_capopt import (  # noqa: F401
+        cli,
+        config,
+        dispatch,
+        economics,
+        models,
+        optimization,
+        pipeline,
+        strategies,
+        uncertainty,
+        viz,
+    )
 
 
 def test_version():

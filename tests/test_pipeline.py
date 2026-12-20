@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 
 from wss_capopt.config import RunConfig
-from wss_capopt.pipeline import run_scenario
 from wss_capopt.optimization.capacity_scan import evaluate_capacity_point
+from wss_capopt.pipeline import run_scenario
 
 
 def test_run_scenario_shrunk():

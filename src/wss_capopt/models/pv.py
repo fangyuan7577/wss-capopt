@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..config import SECONDS_PER_HOUR, STC_IRRADIANCE, STC_TEMPERATURE, PVSpec
+from ..config import STC_IRRADIANCE, STC_TEMPERATURE, PVSpec
 
 
 # --------------------------------------------------------------------------- #

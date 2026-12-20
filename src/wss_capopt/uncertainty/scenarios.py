@@ -75,8 +75,8 @@ def generate_scenarios(
     rng = np.random.default_rng(seed)
     scenarios: list[Scenario] = []
     for _ in range(n_scenarios):
-        w, p, l = perturb_scenario(wind_mw, pv_mw, load_mw, rng, **kwargs)
-        scenarios.append(Scenario(weight=1.0 / n_scenarios, wind_mw=w, pv_mw=p, load_mw=l))
+        w, p, ld = perturb_scenario(wind_mw, pv_mw, load_mw, rng, **kwargs)
+        scenarios.append(Scenario(weight=1.0 / n_scenarios, wind_mw=w, pv_mw=p, load_mw=ld))
     return scenarios
 
 

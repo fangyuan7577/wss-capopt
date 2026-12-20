@@ -4,14 +4,6 @@
     finance  可选扩展：债务杠杆、等额本息摊还、折旧税盾、所得税
 """
 
-from .metrics import (
-    CashFlowResult,
-    compute_cashflow,
-    discounted_payback_period,
-    irr,
-    lcoe,
-    payback_period,
-)
 from .finance import (
     FinanceResult,
     LeverageComparison,
@@ -22,6 +14,14 @@ from .finance import (
     compare_leverage,
     compute_financed_cashflow,
     straight_line_depreciation,
+)
+from .metrics import (
+    CashFlowResult,
+    compute_cashflow,
+    discounted_payback_period,
+    irr,
+    lcoe,
+    payback_period,
 )
 
 __all__ = [

@@ -5,7 +5,6 @@ import pytest
 from wss_capopt.strategies import (
     MPCConfig,
     MPCStrategy,
-    RuleStrategy,
     Scenario,
     TwoStageStochasticStrategy,
     compare_strategies,

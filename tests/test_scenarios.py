@@ -22,9 +22,9 @@ def _base(T=24):
 def test_perturb_nonnegative_and_shape():
     wind, pv, load = _base()
     rng = np.random.default_rng(0)
-    w, p, l = perturb_scenario(wind, pv, load, rng)
+    w, p, ld = perturb_scenario(wind, pv, load, rng)
     assert w.shape == wind.shape
-    assert np.all(w >= 0) and np.all(p >= 0) and np.all(l >= 0)
+    assert np.all(w >= 0) and np.all(p >= 0) and np.all(ld >= 0)
 
 
 def test_generate_scenarios_count_and_weights():

@@ -25,11 +25,11 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
-from .metrics import irr, payback_period, _npv
+from .metrics import _npv, irr, payback_period
 
 
 # --------------------------------------------------------------------------- #

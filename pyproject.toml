@@ -48,3 +48,9 @@ addopts = "-q"
 [tool.ruff]
 line-length = 120
 target-version = "py310"
+
+[tool.ruff.lint]
+# 固定规则集，避免不同 ruff 版本默认集漂移导致 CI 时红时绿。
+# 采用经典集合：pycodestyle(E4/E7/E9) + pyflakes(F) + isort(I)。
+# 若要扩展(B/SIM/RUF 等)，先在本机跑通再进来，不要直接放开全部默认。
+select = ["E4", "E7", "E9", "F", "I"]

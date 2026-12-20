@@ -6,11 +6,10 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
-from ..config import EconomicParams
 from .scenarios import (
     ScenarioSet,
     build_scenario_set,
@@ -105,7 +104,7 @@ def sensitivity_tornado(
 
     ``evaluate_fn`` 签名：f(**kwargs) -> npv
     """
-    base_npv = evaluate_fn(**base_kwargs)
+    evaluate_fn(**base_kwargs)  # 触发一次基线求值，保持既有副作用行为
     entries: list[TornadoEntry] = []
     for name, (lo, hi) in parameter_ranges.items():
         kw_lo = dict(base_kwargs, **{name: lo})

@@ -2,17 +2,16 @@
 
 PyPSA 未安装时仅跳过交叉校验部分（解析校验始终运行）。
 """
-import numpy as np
 import pytest
 
 from wss_capopt.validation.benchmark import (
+    _build_case,
+    _solve_ours,
+    _solve_pypsa,
     analytic_battery_arbitrage,
     analytic_no_storage,
     ensure_ascii_tempdir,
     run_validation,
-    _solve_ours,
-    _solve_pypsa,
-    _build_case,
 )
 
 

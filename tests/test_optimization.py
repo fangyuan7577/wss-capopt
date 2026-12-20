@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from wss_capopt.uncertainty import monte_carlo
 from wss_capopt.optimization.capacity_scan import capacity_scan
+from wss_capopt.uncertainty import monte_carlo
 
 
 def _dummy_eval(wind, pv, load, price):

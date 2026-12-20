@@ -9,8 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 
-import numpy as np
-
 from .config import EconomicParams, RunConfig
 from .optimization.capacity_scan import capacity_scan
 from .pipeline import run_scenario
@@ -59,7 +57,10 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
 
 def cmd_optimize(args: argparse.Namespace) -> int:
-    from .optimization.joint_opt import build_representative_days, solve_joint_capacity_milp
+    from .optimization.joint_opt import (
+        build_representative_days,
+        solve_joint_capacity_milp,
+    )
 
     # 先生成 1 年逐时单位出力与负荷
     base = run_scenario(

@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from wss_capopt.models import pv
 from wss_capopt.config import PVSpec
+from wss_capopt.models import pv
 
 
 def test_pv_power_linear_in_poa():

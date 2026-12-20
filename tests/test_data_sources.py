@@ -6,14 +6,13 @@
 import numpy as np
 import pytest
 
+from wss_capopt.config import PVSpec, TurbineSpec
 from wss_capopt.data_sources.openmeteo import (
-    WeatherSeries,
-    _parse,
     _fill_missing_inplace,
+    _parse,
     pv_output_from_weather,
     wind_output_from_weather,
 )
-from wss_capopt.config import PVSpec, TurbineSpec
 
 
 def _fake_raw(wind_kmh=True):

@@ -23,7 +23,7 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -215,7 +215,7 @@ def ghi_to_poa_pvlib(
 
 
 def _simple_solar_pos(hours_local, latitude_deg, times):
-    from ..models.pv import declination_deg, solar_position
+    from ..models.pv import solar_position
 
     day_of_year = times.dayofyear.to_numpy()
     return solar_position(np.asarray(hours_local, dtype=float), latitude_deg, day_of_year)

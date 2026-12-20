@@ -15,9 +15,9 @@ from itertools import product
 
 import numpy as np
 
-from ..config import BatterySpec, EconomicParams, RunConfig
+from ..config import BatterySpec, EconomicParams
+from ..dispatch.rules import dispatch_revenue, simulate_rule_dispatch
 from ..economics.metrics import compute_cashflow
-from ..dispatch.rules import simulate_rule_dispatch, dispatch_revenue
 
 
 @dataclass

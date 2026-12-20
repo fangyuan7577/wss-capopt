@@ -1,6 +1,6 @@
 import numpy as np
 
-from wss_capopt.models.load import LoadSpec, generate_load_series, TOUTariff
+from wss_capopt.models.load import LoadSpec, TOUTariff, generate_load_series
 
 
 def test_load_annual_energy_matches():

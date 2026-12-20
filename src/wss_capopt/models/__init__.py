@@ -5,6 +5,6 @@
     load        负荷：多类型模板 / 周末节假日 / CSV 导入 / 分时电价
     storage     储能：SOC / 效率 / 衰减 / 寿命 / 循环成本
 """
-from . import wind, pv
+from . import pv, wind
 
 __all__ = ["wind", "pv"]
