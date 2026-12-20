@@ -193,11 +193,22 @@ def cmd_real(args: argparse.Namespace) -> int:
 
 
 def cmd_sam(args: argparse.Namespace) -> int:
-    """SAM 对标：读 SAM 输入/输出 CSV，若 --auto-ours 则由平台自算我方结果。"""
-    from .validation.sam_compare import compare, compare_with_ours
+    """SAM 对标：读 SAM 输入/输出 CSV，可选传入同源气象/负荷文件。"""
+    from .validation.sam_compare import (
+        compare,
+        compare_with_ours,
+        compare_with_ours_same_source,
+    )
 
     try:
-        if args.auto_ours:
+        if args.weather_csv or args.load_csv:
+            result, notes = compare_with_ours_same_source(
+                args.inputs, args.outputs,
+                weather_csv=args.weather_csv, load_csv=args.load_csv,
+            )
+            for nline in notes:
+                print(f"[数据] {nline}")
+        elif args.auto_ours:
             result = compare_with_ours(args.inputs, args.outputs)
         else:
             result = compare(args.inputs, args.outputs)
@@ -296,6 +307,10 @@ def build_parser() -> argparse.ArgumentParser:
     sm.add_argument("--outputs", required=True, help="SAM 输出结果 CSV（docs/sam/outputs_template.csv 格式）")
     sm.add_argument("--auto-ours", action="store_true",
                     help="由平台按 SAM 参数自算「我方」结果（用户只需放 SAM 数据）")
+    sm.add_argument("--weather-csv", default=None,
+                    help="可选：与 SAM 同源的气象 CSV（含 time/ghi/temp/wind100 列），用于同源对标")
+    sm.add_argument("--load-csv", default=None,
+                    help="可选：与 SAM 同源的负荷 CSV（含 time/load 列，MW）")
     sm.add_argument("--out", default=None, help="可选：Markdown 报告写入路径")
     sm.set_defaults(func=cmd_sam)
 

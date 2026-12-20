@@ -353,6 +353,140 @@ def compare_with_ours(inputs_csv: str | Path, sam_outputs_csv: str | Path) -> Sa
     return _compare_rows(case_name, sam_out, ours_out)
 
 
+def run_ours_from_series(
+    inputs: dict,
+    *,
+    weather_csv: str | Path | None = None,
+    load_csv: str | Path | None = None,
+) -> tuple[dict, list[str]]:
+    """同源对标：用用户自带的气象/负荷 CSV 算「我方」出力与经济，返回 (输出 dict, 提示列表)。
+
+    - 给了 weather_csv：用它算风光出力（与 SAM 同一套气象，减少数据源差异）；
+    - 给了 load_csv：用它作为负荷（与 SAM 同一套负荷）；
+    - 两者都可单独给；都未给则等价于合成数据（即 run_ours_from_inputs）。
+    """
+    from ..config import EconomicParams, RunConfig
+    from ..data_sources.openmeteo import pv_output_from_weather, wind_output_from_weather
+    from ..data_sources.user_data import load_load_csv, load_weather_csv
+    from ..dispatch.rules import dispatch_revenue
+    from ..pipeline import run_with_series
+
+    notes: list[str] = []
+    wind_mw = _getf(inputs, "wind_mw", 0.0) or 0.0
+    pv_mw = _getf(inputs, "pv_mw", 0.0) or 0.0
+    battery_mwh = _getf(inputs, "battery_mwh", 0.0) or 0.0
+    battery_power = _getf(inputs, "battery_power_mw", 0.0) or 0.0
+    price_import = _getf(inputs, "price_import", 0.65)
+    price_export = _getf(inputs, "price_export", 0.35)
+    export_limit = _getf(inputs, "export_limit_mw", None)
+    discount = _getf(inputs, "discount_rate", 0.07)
+    life = int(_getf(inputs, "project_life_years", 25) or 25)
+    capex_w = _getf(inputs, "capex_wind_per_mw", 6.0e6)
+    capex_p = _getf(inputs, "capex_pv_per_mw", 3.5e6)
+    capex_b = _getf(inputs, "capex_battery_per_mwh", 1.6e6)
+    capex_bp = _getf(inputs, "capex_battery_per_mw", 0.8e6)
+    lat = _getf(inputs, "latitude", 0.0) or 0.0
+    lon = _getf(inputs, "longitude", 0.0) or 0.0
+    tilt = _getf(inputs, "tilt_deg", None)
+    annual_load = _getf(inputs, "annual_load_mwh", 50_000.0) or 50_000.0
+
+    econ = EconomicParams(
+        discount_rate=discount, project_life_years=life,
+        capex_wind_per_mw=capex_w, capex_pv_per_mw=capex_p,
+        capex_storage_per_mwh=capex_b, capex_storage_per_mw=capex_bp,
+        price_import=price_import, price_export=price_export,
+    )
+    cfg = RunConfig(economics=econ)
+
+    if weather_csv is not None:
+        loaded = load_weather_csv(weather_csv, latitude=lat, longitude=lon)
+        notes.extend(loaded.notes)
+        ws = loaded.series
+        wind_series = wind_output_from_weather(ws, wind_mw, cfg.turbine)
+        pv_series = pv_output_from_weather(ws, pv_mw, cfg.pv, tilt_deg=tilt)
+        n = len(wind_series)
+        notes.append(f"已用你上传的气象文件算风光出力（{n} 小时）。")
+    else:
+        # 未给气象：退回合成气象（仅演示，不能与 SAM 直接比）
+        from ..pipeline import run_scenario
+
+        tmp = run_scenario(wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
+                           battery_power_mw=battery_power, annual_load_mwh=annual_load)
+        wind_series = tmp.dispatch.wind_mw
+        pv_series = tmp.dispatch.pv_mw
+        n = len(wind_series)
+        notes.append("未提供气象文件，风光出力为合成气象（与 SAM 不同源，偏差不作为模型结论）。")
+
+    if load_csv is not None:
+        load_mw = load_load_csv(load_csv)
+        if len(load_mw) != n:
+            raise ValueError(
+                f"负荷行数({len(load_mw)}) 与气象行数({n}) 不一致，请对齐时间轴后再上传。"
+            )
+        notes.append(f"已用你上传的负荷文件（{n} 小时，年电量 {float(np.sum(load_mw)):.0f} MWh）。")
+    else:
+        if weather_csv is not None:
+            from ..models.load import LoadSpec, generate_load_series
+
+            rng = np.random.default_rng(cfg.seed)
+            load_mw = generate_load_series(n, LoadSpec(annual_energy_mwh=annual_load), rng=rng).values_mw
+            notes.append("未提供负荷文件，负荷为模板生成（假设值）。")
+        else:
+            load_mw = tmp.dispatch.load_mw
+
+    res = run_with_series(
+        wind_series_mw=wind_series, pv_series_mw=pv_series, load_mw=load_mw,
+        wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
+        battery_power_mw=battery_power, config=cfg, export_limit_mw=export_limit,
+    )
+    d = res.dispatch
+    capex = wind_mw * capex_w + pv_mw * capex_p + battery_mwh * capex_b + battery_power * capex_bp
+    out = {
+        "annual_gen_mwh": d.annual_gen_mwh,
+        "annual_wind_mwh": float(np.sum(d.wind_mw)),
+        "annual_pv_mwh": float(np.sum(d.pv_mw)),
+        "annual_curtail_mwh": d.annual_curtail_mwh,
+        "curtailment_rate": d.curtailment_rate,
+        "annual_charge_mwh": float(np.sum(d.battery_charge_mw)),
+        "annual_discharge_mwh": float(np.sum(d.battery_discharge_mw)),
+        "annual_import_mwh": float(np.sum(d.grid_import_mwh)),
+        "annual_export_mwh": float(np.sum(d.grid_export_mwh)),
+        "self_sufficiency": d.self_sufficiency,
+        "capex_total": capex,
+        "lcoe": res.cashflow.lcoe,
+        "npv": res.cashflow.npv,
+        "irr": res.cashflow.irr,
+        "payback_years": res.cashflow.payback_years,
+        "annual_revenue": float(dispatch_revenue(d, econ.price_import, econ.price_export)),
+    }
+    return out, notes
+
+
+def compare_with_ours_same_source(
+    inputs_csv: str | Path,
+    sam_outputs_csv: str | Path,
+    *,
+    weather_csv: str | Path | None = None,
+    load_csv: str | Path | None = None,
+) -> tuple[SamCompareResult, list[str]]:
+    """同源对标：用户提供 SAM 数据 + （可选）同一套气象/负荷文件，平台据此算我方再比。"""
+    in_rows = _read_csv(inputs_csv)
+    if not in_rows:
+        raise ValueError(f"输入 CSV 为空：{inputs_csv}")
+    sam_in = _pick_side(in_rows, "SAM", "输入 CSV")
+    case_name = _case_name(in_rows, Path(inputs_csv).stem)
+    ours_out, notes = run_ours_from_series(sam_in, weather_csv=weather_csv, load_csv=load_csv)
+
+    out_rows = _read_csv(sam_outputs_csv)
+    if not out_rows:
+        raise ValueError(f"SAM 输出 CSV 为空：{sam_outputs_csv}")
+    try:
+        sam_out = _pick_side(out_rows, "SAM", "SAM 输出 CSV")
+    except ValueError:
+        sam_out = out_rows[0]
+    return _compare_rows(case_name, sam_out, ours_out), notes
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
     import sys
@@ -372,10 +506,21 @@ def main(argv: list[str] | None = None) -> int:
                    help="SAM 输出结果 CSV（docs/sam/outputs_template.csv 格式，需 SAM 侧一行）")
     p.add_argument("--auto-ours", action="store_true",
                    help="由平台按 --inputs 的 SAM 参数自算「我方」结果（用户只需放 SAM 数据）")
+    p.add_argument("--weather-csv", default=None,
+                   help="可选：与 SAM 同源的气象 CSV（含 time/ghi/temp/wind100 列），用来自算我方出力")
+    p.add_argument("--load-csv", default=None,
+                   help="可选：与 SAM 同源的负荷 CSV（含 time/load 列，MW）")
     p.add_argument("--out", default=None, help="可选：把 Markdown 报告写入该路径")
     args = p.parse_args(argv)
     try:
-        if args.auto_ours:
+        if args.weather_csv or args.load_csv:
+            result, notes = compare_with_ours_same_source(
+                args.inputs, args.outputs,
+                weather_csv=args.weather_csv, load_csv=args.load_csv,
+            )
+            for nline in notes:
+                print(f"[数据] {nline}")
+        elif args.auto_ours:
             result = compare_with_ours(args.inputs, args.outputs)
         else:
             result = compare(args.inputs, args.outputs)

@@ -184,3 +184,66 @@ def run_real_scenario(*args, **kwargs):
     from .real import run_real_scenario as _impl
 
     return _impl(*args, **kwargs)
+
+
+def run_with_series(
+    *,
+    wind_series_mw: np.ndarray,
+    pv_series_mw: np.ndarray,
+    load_mw: np.ndarray,
+    wind_mw: float,
+    pv_mw: float,
+    battery_mwh: float,
+    battery_power_mw: float,
+    config: RunConfig | None = None,
+    export_limit_mw: float | None = None,
+    import_limit_mw: float | None = None,
+) -> ScenarioResult:
+    """用**现成的**逐时风光/负荷序列跑调度 + 经济（不生成任何数据）。
+
+    供「同源数据」场景使用：调用方已用用户自带的气象/负荷文件算好逐时序列，
+    这里只做调度与现金流，保证口径与 `run_scenario` 完全一致。
+    """
+    if config is None:
+        config = RunConfig()
+    econ = config.economics
+
+    res = simulate_rule_dispatch(
+        wind_mw=np.asarray(wind_series_mw, dtype=float),
+        pv_mw=np.asarray(pv_series_mw, dtype=float),
+        load_mw=np.asarray(load_mw, dtype=float),
+        battery_capacity_mwh=battery_mwh,
+        battery_power_mw=battery_power_mw,
+        battery_spec=config.battery,
+        price_import=econ.price_import,
+        price_export=econ.price_export,
+        export_limit_mw=export_limit_mw,
+        import_limit_mw=import_limit_mw,
+    )
+
+    capex = (
+        wind_mw * econ.capex_wind_per_mw
+        + pv_mw * econ.capex_pv_per_mw
+        + battery_mwh * econ.capex_storage_per_mwh
+        + battery_power_mw * econ.capex_storage_per_mw
+    )
+    yearly_net = dispatch_revenue(res, econ.price_import, econ.price_export)
+    opex = capex * econ.opex_fraction
+    life = econ.project_life_years
+    annual_energy = np.array([res.annual_gen_mwh * (1 - 0.005) ** (y - 1) for y in range(1, life + 1)])
+    cf = compute_cashflow(
+        capex=capex,
+        yearly_revenue=np.full(life, yearly_net),
+        yearly_opex=np.full(life, opex),
+        annual_energy_mwh=annual_energy,
+        discount_rate=econ.discount_rate,
+        life_years=life,
+    )
+    return ScenarioResult(
+        dispatch=res,
+        cashflow=cf,
+        wind_mw=wind_mw,
+        pv_mw=pv_mw,
+        battery_mwh=battery_mwh,
+        battery_power_mw=battery_power_mw,
+    )

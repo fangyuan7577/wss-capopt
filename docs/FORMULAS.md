@@ -136,6 +136,8 @@
 | 逐指标判定（年发电量 3% / LCOE 5% / NPV·IRR 定性） | `validation/sam_compare.py::compare` | `test_sam_compare.py::test_compare_close_results_pass` / `test_compare_large_deviation_fails` |
 | 平台自算「我方」（按 SAM 参数跑固定容量+规则策略） | `validation/sam_compare.py::run_ours_from_inputs` | `test_sam_compare.py::test_run_ours_from_inputs_returns_all_fields` |
 | 用户只放 SAM 数据自动对标 | `validation/sam_compare.py::compare_with_ours` | `test_sam_compare.py::test_compare_with_ours_uses_sam_inputs` |
+| 同源对标：用用户自带气象/负荷 CSV 算我方出力 | `validation/sam_compare.py::run_ours_from_series` / `compare_with_ours_same_source` | `test_user_data.py::test_run_ours_from_series_uses_uploaded_data` |
+| 用户气象/负荷 CSV 解析（列名/单位自动识别） | `data_sources/user_data.py::load_weather_csv` / `load_load_csv` | `test_user_data.py::test_load_weather_csv_basic` / `test_load_weather_csv_kmh_converted` / `test_load_load_csv_mw` |
 
 ## 真实负荷（OPSD）
 

@@ -9,6 +9,13 @@
 
 ### 新增
 
+- **同源数据对标**：用户可再上传与 SAM **同一套**的气象 / 负荷 CSV，平台据此重算我方出力，
+  消除"合成气象 vs SAM 真实气象"的数据源差异，做到 apples-to-apples。
+  - `data_sources/user_data.py`：`load_weather_csv` / `load_load_csv`，列名与单位自动识别
+    （`ghi/shortwave`、`temp`、`wind+100`、`km/h`/`kw` 等），缺测插值、非负裁剪。
+  - `sam_compare.run_ours_from_series()` / `compare_with_ours_same_source()`。
+  - CLI `sam` 新增 `--weather-csv` / `--load-csv`；看板 SAM 区块新增「③ 可选：同源气象/负荷」上传。
+- **`pipeline.run_with_series()`**：用现成逐时风光/负荷序列跑调度+经济（不生成任何数据），供同源场景复用。
 - **`wss-capopt sam` 子命令**：`--inputs` / `--outputs` / `--auto-ours` / `--out`。
   `--auto-ours` 时平台按 SAM 参数自算「我方」结果，用户**只需放自己的 SAM 数据**即可对标。
 - **看板新增「SAM 对标（上传你自己的 SAM 数据）」区块**：直接上传两份 CSV，一键对标并下载 Markdown 报告，

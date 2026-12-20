@@ -172,8 +172,8 @@ wss-capopt/
   2. **外部交叉校验**（PyPSA、windpowerlib）—— 见 [`docs/VALIDATION.md`](docs/VALIDATION.md)。
   3. **SAM 对标**：`cli sam` / `validation/sam_compare.py`——平台按 SAM 参数**自算「我方」**，
      用户只需放入自己的 SAM 数据（看板上传或命令行 `--auto-ours`），逐指标按阈值判定并出报告。
-     也可在 `docs/sam/outputs_template.csv` 手动填两侧结果后用 `compare()`（不带 `--auto-ours`）。
-     输入/输出字段清单见 [`docs/SAM_BENCHMARK.md`](docs/SAM_BENCHMARK.md)。
+     **同源对标**：还可上传与 SAM 同一套的气象/负荷 CSV（`--weather-csv` / `--load-csv`），
+     平台据此重算我方出力，消除数据源差异。输入/输出字段与文件格式见 [`docs/SAM_BENCHMARK.md`](docs/SAM_BENCHMARK.md)。
      **对标范围仅限"固定容量 + 规则策略"的单场景对比**；不对 MPC / 两阶段随机做 SAM 对标
      （SAM 无等价实现，硬比无意义）。
 
@@ -197,6 +197,7 @@ wss-capopt/
 - [x] **看板支持策略对比与融资口径**
 - [x] **CLI `compare` / `export`**（策略横向对比 / 逐时结果导出 CSV）
 - [x] **CLI `sam` + 看板上传 SAM 数据**（用户自带 SAM 数据，平台自算我方后逐指标对标）
+- [x] **同源数据对标**（用户可上传与 SAM 同一套气象/负荷 CSV，平台据此重算，消除数据源差异）
 - [x] **电网并网容量约束**（送出/受电上限 + 失负荷显式计入，可选）
 - [x] **机组启停 0-1（充放/购售互斥）**（可选，默认关闭）
 - [x] **SAM 对标比较引擎**（`sam_compare.py`，校验输入一致 + 逐指标阈值判定；待 SAM 真实输出填表运行）

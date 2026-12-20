@@ -134,16 +134,33 @@ SAM（System Advisor Model）是单系统性能与经济仿真工具，它的能
 
 1. 上传 **① SAM 输入参数 CSV**（`docs/sam/inputs_template.csv` 格式，至少含 `side=SAM` 一行）；
 2. 上传 **② SAM 输出结果 CSV**（`docs/sam/outputs_template.csv` 格式，`side=SAM` 一行，填 SAM 导出的结果）；
-3. 点「运行 SAM 对标」→ 平台自动算我方、逐指标对比、生成报告，可一键下载 Markdown。
+3. （**推荐**）在「③ 可选：与 SAM 同源的气象/负荷 CSV」里上传与 SAM **同一套**的气象/负荷文件，
+   让两边完全同源，消除数据源差异；
+4. 点「运行 SAM 对标」→ 平台自动算我方、逐指标对比、生成报告，可一键下载 Markdown。
 
 ### 方式 B：命令行
 
 ```bash
-# 平台自算「我方」，你只放 SAM 数据：
+# 只用 SAM 数据（平台自算我方，气象/负荷用合成数据）：
 python -m wss_capopt.cli sam --inputs docs/sam/inputs_x.csv --outputs docs/sam/outputs_x.csv --auto-ours --out docs/sam/REPORT.md
+
+# 同源对标（再加与 SAM 同一套的气象/负荷文件，最严谨）：
+python -m wss_capopt.cli sam --inputs docs/sam/inputs_x.csv --outputs docs/sam/outputs_x.csv \
+       --weather-csv docs/sam/weather.csv --load-csv docs/sam/load.csv --out docs/sam/REPORT.md
 ```
 
-若你想**两侧输出都手动填**（不用平台自算），去掉 `--auto-ours`，此时 inputs 的 `inputs.csv` 与 `outputs.csv` 需各含 `SAM` 与 `ours` 两行，且两侧输入参数必须一致。
+若你想**两侧输出都手动填**（不用平台自算），去掉 `--auto-ours` 且不传 `--weather-csv/--load-csv`，
+此时 outputs.csv 需含 `SAM` 与 `ours` 两行，且 inputs.csv 两侧输入参数必须一致。
+
+### 同源气象 / 负荷 CSV 格式（列名按关键字自动识别，单位可写进列名）
+
+| 文件 | 必需列 | 说明 |
+|---|---|---|
+| 气象 CSV | 时间列（含 `time`/`timestamp`/`date`）+ 辐照列（含 `ghi`/`shortwave`，W/m²）+ 气温列（含 `temp`，℃）+ 风速列（含 `wind`+`100`，m/s） | 若只有 `wind`+`10` 列，自动用对数律外推到 100m；列名含 `km/h` 会自动换算 m/s |
+| 负荷 CSV | 时间列 + 负荷列（含 `load`，MW） | 列名含 `kw`（非 mwh）会 /1000 换算成 MW |
+
+> 上传后平台会用你给的气象/负荷**重算我方出力**（与 SAM 完全同源），再做逐指标对比。
+> 行数必须与时间轴对齐（负荷与气象行数不一致会报错提示）。
 
 ### 判定标准（建议）
 

@@ -167,8 +167,8 @@ def main() -> None:
     st.subheader("SAM 对标（上传你自己的 SAM 数据）")
     st.caption(
         "说明：平台会按你提供的**系统参数**自行跑一遍「固定容量 + 规则策略」，再与你导入的 SAM 结果逐指标对比。"
-        "若年发电量偏差 > 3%，请先核对气象与功率曲线是否一致（本平台默认用合成气象/负荷，"
-        "与 SAM 的真实气象不同会天然产生偏差）。只做固定容量单场景对比，不对 MPC/随机优化对标。"
+        "若想让两边**完全同源**（消除气象/负荷数据差异），可再上传与 SAM 同一套的气象/负荷 CSV。"
+        "只做固定容量单场景对比，不对 MPC/随机优化对标。"
     )
     sam_in_file = st.file_uploader(
         "① SAM 输入参数 CSV（模板见 docs/sam/inputs_template.csv，含 side=SAM 行）",
@@ -178,19 +178,45 @@ def main() -> None:
         "② SAM 输出结果 CSV（模板见 docs/sam/outputs_template.csv，含 side=SAM 行）",
         type=["csv"], key="sam_out",
     )
+    with st.expander("③ 可选：与 SAM 同源的气象 / 负荷 CSV（消除数据源差异，推荐）"):
+        st.caption(
+            "气象 CSV 列：时间 + `ghi`(W/m²) + `temp`(℃) + `wind...100`(m/s)；"
+            "负荷 CSV 列：时间 + `load`(MW)。列名按关键字自动识别，单位可写进列名（如 `wind_kmh`）。"
+        )
+        weather_file = st.file_uploader("气象 CSV（可选）", type=["csv"], key="sam_weather")
+        load_file = st.file_uploader("负荷 CSV（可选）", type=["csv"], key="sam_load")
+
     if sam_in_file is not None and sam_out_file is not None:
         if st.button("运行 SAM 对标"):
             import tempfile
 
-            from wss_capopt.validation.sam_compare import compare_with_ours
+            from wss_capopt.validation.sam_compare import (
+                compare_with_ours,
+                compare_with_ours_same_source,
+            )
 
             try:
                 with tempfile.TemporaryDirectory() as td:
-                    p_in = Path(td) / "inputs.csv"
-                    p_out = Path(td) / "outputs.csv"
+                    td = Path(td)
+                    p_in = td / "inputs.csv"
+                    p_out = td / "outputs.csv"
                     p_in.write_bytes(sam_in_file.getvalue())
                     p_out.write_bytes(sam_out_file.getvalue())
-                    res = compare_with_ours(p_in, p_out)
+                    p_w = p_l = None
+                    if weather_file is not None:
+                        p_w = td / "weather.csv"
+                        p_w.write_bytes(weather_file.getvalue())
+                    if load_file is not None:
+                        p_l = td / "load.csv"
+                        p_l.write_bytes(load_file.getvalue())
+                    if p_w is not None or p_l is not None:
+                        res, notes = compare_with_ours_same_source(
+                            p_in, p_out, weather_csv=p_w, load_csv=p_l
+                        )
+                    else:
+                        res, notes = compare_with_ours(p_in, p_out), []
+                if notes:
+                    st.info("数据来源：" + "；".join(notes))
                 st.markdown(res.to_markdown())
                 st.download_button(
                     "下载对标报告 (Markdown)",
