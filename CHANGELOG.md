@@ -9,6 +9,12 @@
 
 ### 新增
 
+- **`wss-capopt sam` 子命令**：`--inputs` / `--outputs` / `--auto-ours` / `--out`。
+  `--auto-ours` 时平台按 SAM 参数自算「我方」结果，用户**只需放自己的 SAM 数据**即可对标。
+- **看板新增「SAM 对标（上传你自己的 SAM 数据）」区块**：直接上传两份 CSV，一键对标并下载 Markdown 报告，
+  无需手改命令行或文件。
+- `sam_compare.run_ours_from_inputs()` / `compare_with_ours()`：由 SAM 侧输入参数复现
+  「固定容量 + 规则策略」并生成我方输出；`compare()` 的比对核心抽为 `_compare_rows()` 复用。
 - **电网并网容量约束**：`simulate_rule_dispatch(import_limit_mw=...)` / `solve_dispatch_milp(import_limit_mw=...)`
   / `solve_joint_capacity_milp(import_limit_mw=...)` / `pipeline.run_scenario(export_limit_mw, import_limit_mw)`
   支持变压器/线路容量限制。受电受限时无法满足的负荷记为**失负荷 unserved**，在能量守恒里

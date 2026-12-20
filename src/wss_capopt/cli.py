@@ -192,6 +192,25 @@ def cmd_real(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sam(args: argparse.Namespace) -> int:
+    """SAM 对标：读 SAM 输入/输出 CSV，若 --auto-ours 则由平台自算我方结果。"""
+    from .validation.sam_compare import compare, compare_with_ours
+
+    try:
+        if args.auto_ours:
+            result = compare_with_ours(args.inputs, args.outputs)
+        else:
+            result = compare(args.inputs, args.outputs)
+    except (ValueError, FileNotFoundError) as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
+        return 2
+    print(result.to_markdown())
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(result.to_markdown() + "\n")
+    return 0 if result.all_ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="wss-capopt", description="风光储容量规划与运行优化平台 CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -271,6 +290,14 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)")
     e.add_argument("--output", "-o", type=str, default="dispatch.csv", help="输出 CSV 路径")
     e.set_defaults(func=cmd_export)
+
+    sm = sub.add_parser("sam", help="SAM 对标：用户提供 SAM 数据，逐指标比对（可自动算我方）")
+    sm.add_argument("--inputs", required=True, help="SAM 输入参数 CSV（docs/sam/inputs_template.csv 格式）")
+    sm.add_argument("--outputs", required=True, help="SAM 输出结果 CSV（docs/sam/outputs_template.csv 格式）")
+    sm.add_argument("--auto-ours", action="store_true",
+                    help="由平台按 SAM 参数自算「我方」结果（用户只需放 SAM 数据）")
+    sm.add_argument("--out", default=None, help="可选：Markdown 报告写入路径")
+    sm.set_defaults(func=cmd_sam)
 
     return p
 

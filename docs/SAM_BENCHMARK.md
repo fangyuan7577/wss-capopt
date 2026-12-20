@@ -125,16 +125,25 @@ SAM（System Advisor Model）是单系统性能与经济仿真工具，它的能
 
 ## 四、对标执行流程（SAM 结果到位后）
 
+> 本平台面向**你自己或其他使用者**：平台会按你给的**系统参数**自行复现一遍「固定容量 + 规则策略」，
+> 你只需放 **SAM 那一侧**的数据。两种用法：看板上传（推荐）或命令行。
+
+### 方式 A：看板上传（推荐，无需手改 CSV）
+
+看板底部「**SAM 对标（上传你自己的 SAM 数据）**」区块：
+
+1. 上传 **① SAM 输入参数 CSV**（`docs/sam/inputs_template.csv` 格式，至少含 `side=SAM` 一行）；
+2. 上传 **② SAM 输出结果 CSV**（`docs/sam/outputs_template.csv` 格式，`side=SAM` 一行，填 SAM 导出的结果）；
+3. 点「运行 SAM 对标」→ 平台自动算我方、逐指标对比、生成报告，可一键下载 Markdown。
+
+### 方式 B：命令行
+
+```bash
+# 平台自算「我方」，你只放 SAM 数据：
+python -m wss_capopt.cli sam --inputs docs/sam/inputs_x.csv --outputs docs/sam/outputs_x.csv --auto-ours --out docs/sam/REPORT.md
 ```
-1. 按 inputs_template.csv 填好 SAM 侧参数
-2. 用同一套参数跑本项目（固定容量 + 规则策略）：
-       python -m wss_capopt.cli run --wind ... --pv ... --battery ... --power ...
-3. 把两边结果分别填进 outputs_template.csv
-4. 跑对比脚本（待实现）：
-       python -m wss_capopt.validation.sam_compare --inputs docs/sam/inputs_x.csv \
-              --outputs docs/sam/outputs_x.csv
-5. 生成偏差表 → docs/sam/REPORT.md
-```
+
+若你想**两侧输出都手动填**（不用平台自算），去掉 `--auto-ours`，此时 inputs 的 `inputs.csv` 与 `outputs.csv` 需各含 `SAM` 与 `ours` 两行，且两侧输入参数必须一致。
 
 ### 判定标准（建议）
 

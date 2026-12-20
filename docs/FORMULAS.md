@@ -134,6 +134,8 @@
 |---|---|---|
 | 输入一致性校验（SAM/ours 同参数，不一致报错） | `validation/sam_compare.py::validate_inputs` | `test_sam_compare.py::test_inputs_mismatch_raises` |
 | 逐指标判定（年发电量 3% / LCOE 5% / NPV·IRR 定性） | `validation/sam_compare.py::compare` | `test_sam_compare.py::test_compare_close_results_pass` / `test_compare_large_deviation_fails` |
+| 平台自算「我方」（按 SAM 参数跑固定容量+规则策略） | `validation/sam_compare.py::run_ours_from_inputs` | `test_sam_compare.py::test_run_ours_from_inputs_returns_all_fields` |
+| 用户只放 SAM 数据自动对标 | `validation/sam_compare.py::compare_with_ours` | `test_sam_compare.py::test_compare_with_ours_uses_sam_inputs` |
 
 ## 真实负荷（OPSD）
 

@@ -162,6 +162,49 @@ def main() -> None:
         xs, ys, m = scan.to_matrix("wind_mw", "pv_mw", "npv")
         st.plotly_chart(charts.capacity_heatmap(xs, ys, m), use_container_width=True)
 
+    # ---- SAM 对标（用户上传自己的 SAM 数据）----
+    st.divider()
+    st.subheader("SAM 对标（上传你自己的 SAM 数据）")
+    st.caption(
+        "说明：平台会按你提供的**系统参数**自行跑一遍「固定容量 + 规则策略」，再与你导入的 SAM 结果逐指标对比。"
+        "若年发电量偏差 > 3%，请先核对气象与功率曲线是否一致（本平台默认用合成气象/负荷，"
+        "与 SAM 的真实气象不同会天然产生偏差）。只做固定容量单场景对比，不对 MPC/随机优化对标。"
+    )
+    sam_in_file = st.file_uploader(
+        "① SAM 输入参数 CSV（模板见 docs/sam/inputs_template.csv，含 side=SAM 行）",
+        type=["csv"], key="sam_in",
+    )
+    sam_out_file = st.file_uploader(
+        "② SAM 输出结果 CSV（模板见 docs/sam/outputs_template.csv，含 side=SAM 行）",
+        type=["csv"], key="sam_out",
+    )
+    if sam_in_file is not None and sam_out_file is not None:
+        if st.button("运行 SAM 对标"):
+            import tempfile
+
+            from wss_capopt.validation.sam_compare import compare_with_ours
+
+            try:
+                with tempfile.TemporaryDirectory() as td:
+                    p_in = Path(td) / "inputs.csv"
+                    p_out = Path(td) / "outputs.csv"
+                    p_in.write_bytes(sam_in_file.getvalue())
+                    p_out.write_bytes(sam_out_file.getvalue())
+                    res = compare_with_ours(p_in, p_out)
+                st.markdown(res.to_markdown())
+                st.download_button(
+                    "下载对标报告 (Markdown)",
+                    data=res.to_markdown() + "\n",
+                    file_name=f"sam_report_{res.case_name}.md",
+                    mime="text/markdown",
+                )
+                st.caption(
+                    f"结论：{'✅ 无 fail 项' if res.all_ok else '❌ 存在超阈值项，见上表'}；"
+                    f"共比较 {len(res.rows)} 项指标。"
+                )
+            except (ValueError, FileNotFoundError) as exc:
+                st.error(f"对标失败：{exc}")
+
 
 if __name__ == "__main__":
     main()

@@ -4,6 +4,8 @@ import pytest
 from wss_capopt.validation.sam_compare import (
     DEFAULT_THRESHOLDS,
     compare,
+    compare_with_ours,
+    run_ours_from_inputs,
     validate_inputs,
 )
 
@@ -88,3 +90,45 @@ def test_thresholds_documented_consistency(tmp_path):
     # 阈值字典本身是公开契约，做个存在性断言防止被误删
     for k in ("annual_gen_mwh", "curtailment_rate", "lcoe", "npv", "irr"):
         assert k in DEFAULT_THRESHOLDS
+
+
+# --------------------------------------------------------------------------- #
+# 用户只放 SAM 数据、平台自算「我方」的模式
+# --------------------------------------------------------------------------- #
+def test_run_ours_from_inputs_returns_all_fields():
+    inputs = {
+        "wind_mw": "100", "pv_mw": "80", "battery_mwh": "100", "battery_power_mw": "50",
+        "annual_load_mwh": "50000", "price_import": "0.65", "price_export": "0.35",
+    }
+    out = run_ours_from_inputs(inputs)
+    for k in ("annual_gen_mwh", "lcoe", "npv", "annual_revenue", "capex_total"):
+        assert k in out and isinstance(out[k], float)
+    assert out["annual_gen_mwh"] > 0
+
+
+def test_compare_with_ours_uses_sam_inputs(tmp_path):
+    """只给 SAM 侧输入+输出，平台自算 ours 并比对。"""
+    inp = _write(
+        tmp_path / "in.csv",
+        "case_name,side,wind_mw,pv_mw,battery_mwh,battery_power_mw,annual_load_mwh\n"
+        "c1,SAM,100,80,100,50,50000\n",
+    )
+    # 先算一次真实 ours，再把 SAM 输出设成等于它（应判 ok）
+    ref = run_ours_from_inputs({"wind_mw": 100, "pv_mw": 80, "battery_mwh": 100,
+                                "battery_power_mw": 50, "annual_load_mwh": 50000})
+    out = _write(
+        tmp_path / "out.csv",
+        "case_name,side,annual_gen_mwh,lcoe\n"
+        f"c1,SAM,{ref['annual_gen_mwh']},{ref['lcoe']}\n",
+    )
+    res = compare_with_ours(inp, out)
+    gen = next(r for r in res.rows if r.metric == "annual_gen_mwh")
+    assert gen.verdict == "ok"  # SAM 值 = 平台算出的 ours -> 应一致
+    assert gen.rel_diff == pytest.approx(0.0, abs=1e-9)
+
+
+def test_compare_with_ours_empty_outputs_raises(tmp_path):
+    inp = _write(tmp_path / "in.csv", _INPUT_HEADER + "c1,SAM,100,80,100,50,400000,0.65,0.30\n")
+    empty = _write(tmp_path / "e.csv", "case_name,side,annual_gen_mwh\n")
+    with pytest.raises(ValueError):
+        compare_with_ours(inp, empty)

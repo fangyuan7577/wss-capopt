@@ -28,6 +28,8 @@ import io
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 
 @dataclass
 class ComparisonRow:
@@ -171,15 +173,18 @@ def validate_inputs(inputs_csv: str | Path) -> str:
 
 
 def compare(inputs_csv: str | Path, outputs_csv: str | Path) -> SamCompareResult:
-    """执行 SAM 对标：先校验输入一致，再逐指标比对输出。"""
+    """执行 SAM 对标：先校验输入一致，再逐指标比对输出（两侧输出都由用户填）。"""
     case_name = validate_inputs(inputs_csv)
-
     rows = _read_csv(outputs_csv)
     if not rows:
         raise ValueError(f"输出 CSV 为空：{outputs_csv}")
     sam = _pick_side(rows, "SAM", "输出 CSV")
     ours = _pick_side(rows, "ours", "输出 CSV")
+    return _compare_rows(case_name, sam, ours)
 
+
+def _compare_rows(case_name: str, sam: dict, ours: dict) -> SamCompareResult:
+    """给定 SAM/ours 两行输出 dict，逐指标比对（compare 与 compare_with_ours 共用）。"""
     result = SamCompareResult(case_name=case_name)
     # 先按阈值表顺序比关键指标，再比其余存在且两侧都有的数值指标
     ordered = list(DEFAULT_THRESHOLDS.keys()) + [
@@ -224,8 +229,128 @@ def compare(inputs_csv: str | Path, outputs_csv: str | Path) -> SamCompareResult
         )
 
     if not result.rows:
-        raise ValueError("输出 CSV 中没有可比较的数值指标（两侧均为空？）")
+        raise ValueError("没有可比较的数值指标（任一侧均为空？请至少提供年发电量等关键指标）")
     return result
+
+
+# --------------------------------------------------------------------------- #
+# 平台自算「我方」结果：用户只放 SAM 数据，平台按同一组参数跑固定容量+规则策略
+# --------------------------------------------------------------------------- #
+OURS_OUTPUT_FIELDS = [
+    "annual_gen_mwh", "annual_wind_mwh", "annual_pv_mwh", "annual_curtail_mwh",
+    "curtailment_rate", "annual_charge_mwh", "annual_discharge_mwh",
+    "annual_import_mwh", "annual_export_mwh", "self_sufficiency",
+    "capex_total", "lcoe", "npv", "irr", "payback_years", "annual_revenue",
+]
+
+
+def _getf(src: dict, key: str, default: float | None = None) -> float | None:
+    v = _to_float(src.get(key))
+    return default if v is None else v
+
+
+def run_ours_from_inputs(inputs: dict) -> dict:
+    """按 SAM 侧提供的输入参数，用本项目跑「固定容量 + 规则策略」场景，返回我方输出 dict。
+
+    只用到平台支持的参数；SAM 侧未提供的参数走平台默认值。
+    """
+    from ..config import EconomicParams
+    from ..dispatch.rules import dispatch_revenue
+
+    wind_mw = _getf(inputs, "wind_mw", 0.0) or 0.0
+    pv_mw = _getf(inputs, "pv_mw", 0.0) or 0.0
+    battery_mwh = _getf(inputs, "battery_mwh", 0.0) or 0.0
+    battery_power = _getf(inputs, "battery_power_mw", 0.0) or 0.0
+    annual_load = _getf(inputs, "annual_load_mwh", 50_000.0) or 50_000.0
+    price_import = _getf(inputs, "price_import", 0.65)
+    price_export = _getf(inputs, "price_export", 0.35)
+    export_limit = _getf(inputs, "export_limit_mw", None)
+    discount = _getf(inputs, "discount_rate", 0.07)
+    life = int(_getf(inputs, "project_life_years", 25) or 25)
+    capex_w = _getf(inputs, "capex_wind_per_mw", 6.0e6)
+    capex_p = _getf(inputs, "capex_pv_per_mw", 3.5e6)
+    capex_b = _getf(inputs, "capex_battery_per_mwh", 1.6e6)
+    capex_bp = _getf(inputs, "capex_battery_per_mw", 0.8e6)
+    opex_annual = _getf(inputs, "opex_annual", None)
+
+    from ..economics.metrics import compute_cashflow
+    from ..pipeline import run_scenario
+
+    res = run_scenario(
+        wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh, battery_power_mw=battery_power,
+        mean_wind_speed=_getf(inputs, "mean_wind_speed", 7.5) or 7.5,
+        annual_load_mwh=annual_load,
+        export_limit_mw=export_limit,
+    )
+    d = res.dispatch
+    capex = (
+        wind_mw * capex_w + pv_mw * capex_p
+        + battery_mwh * capex_b + battery_power * capex_bp
+    )
+    econ = EconomicParams(
+        discount_rate=discount, project_life_years=life,
+        capex_wind_per_mw=capex_w, capex_pv_per_mw=capex_p,
+        capex_storage_per_mwh=capex_b, capex_storage_per_mw=capex_bp,
+        price_import=price_import, price_export=price_export,
+    )
+    # 年运维：优先用用户给的绝对年运维额，否则按 capex 比例
+    if opex_annual is not None:
+        opex = float(opex_annual)
+        econ = EconomicParams(**{**econ.__dict__, "opex_fraction": 0.0})
+    else:
+        opex = None
+
+    yearly_net = dispatch_revenue(d, econ.price_import, econ.price_export)
+    annual_energy = np.array([d.annual_gen_mwh * (1 - 0.005) ** (y - 1) for y in range(1, life + 1)])
+    cf = compute_cashflow(
+        capex=capex,
+        yearly_revenue=np.full(life, yearly_net),
+        yearly_opex=np.full(life, opex if opex is not None else capex * econ.opex_fraction),
+        annual_energy_mwh=annual_energy,
+        discount_rate=discount,
+        life_years=life,
+    )
+    return {
+        "annual_gen_mwh": d.annual_gen_mwh,
+        "annual_wind_mwh": float(np.sum(d.wind_mw)),
+        "annual_pv_mwh": float(np.sum(d.pv_mw)),
+        "annual_curtail_mwh": d.annual_curtail_mwh,
+        "curtailment_rate": d.curtailment_rate,
+        "annual_charge_mwh": float(np.sum(d.battery_charge_mw)),
+        "annual_discharge_mwh": float(np.sum(d.battery_discharge_mw)),
+        "annual_import_mwh": float(np.sum(d.grid_import_mwh)),
+        "annual_export_mwh": float(np.sum(d.grid_export_mwh)),
+        "self_sufficiency": d.self_sufficiency,
+        "capex_total": capex,
+        "lcoe": cf.lcoe,
+        "npv": cf.npv,
+        "irr": cf.irr,
+        "payback_years": cf.payback_years,
+        "annual_revenue": yearly_net,
+    }
+
+
+def compare_with_ours(inputs_csv: str | Path, sam_outputs_csv: str | Path) -> SamCompareResult:
+    """用户只放 SAM 数据：从 inputs 读 SAM 侧参数 → 平台自算「我方」→ 与 SAM 输出对比。
+
+    inputs_csv      —— 至少一行 ``side=SAM`` 的参数行（我方输入由平台据此自动复现）。
+    sam_outputs_csv —— 至少一行 ``side=SAM`` 的结果行（或直接一行 SAM 结果）。
+    """
+    in_rows = _read_csv(inputs_csv)
+    if not in_rows:
+        raise ValueError(f"输入 CSV 为空：{inputs_csv}")
+    sam_in = _pick_side(in_rows, "SAM", "输入 CSV")
+    case_name = _case_name(in_rows, Path(inputs_csv).stem)
+    ours_out = run_ours_from_inputs(sam_in)
+
+    out_rows = _read_csv(sam_outputs_csv)
+    if not out_rows:
+        raise ValueError(f"SAM 输出 CSV 为空：{sam_outputs_csv}")
+    try:
+        sam_out = _pick_side(out_rows, "SAM", "SAM 输出 CSV")
+    except ValueError:
+        sam_out = out_rows[0]  # 允许只有一行的简化格式
+    return _compare_rows(case_name, sam_out, ours_out)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -237,13 +362,23 @@ def main(argv: list[str] | None = None) -> int:
     except (AttributeError, ValueError):
         pass
 
-    p = argparse.ArgumentParser(prog="sam_compare", description="SAM 对标：逐指标比对 SAM 与本项目结果")
-    p.add_argument("--inputs", required=True, help="输入参数 CSV（docs/sam/inputs_template.csv 格式，需 SAM/ours 两行）")
-    p.add_argument("--outputs", required=True, help="输出结果 CSV（docs/sam/outputs_template.csv 格式，需 SAM/ours 两行）")
+    p = argparse.ArgumentParser(
+        prog="sam_compare",
+        description="SAM 对标：逐指标比对 SAM 与本项目结果",
+    )
+    p.add_argument("--inputs", required=True,
+                   help="输入参数 CSV（docs/sam/inputs_template.csv 格式，需 SAM 侧一行）")
+    p.add_argument("--outputs", required=True,
+                   help="SAM 输出结果 CSV（docs/sam/outputs_template.csv 格式，需 SAM 侧一行）")
+    p.add_argument("--auto-ours", action="store_true",
+                   help="由平台按 --inputs 的 SAM 参数自算「我方」结果（用户只需放 SAM 数据）")
     p.add_argument("--out", default=None, help="可选：把 Markdown 报告写入该路径")
     args = p.parse_args(argv)
     try:
-        result = compare(args.inputs, args.outputs)
+        if args.auto_ours:
+            result = compare_with_ours(args.inputs, args.outputs)
+        else:
+            result = compare(args.inputs, args.outputs)
     except (ValueError, FileNotFoundError) as exc:
         print(f"[对标失败] {exc}")
         return 2
