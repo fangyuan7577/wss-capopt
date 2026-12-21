@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wss-capopt"
-version = "1.0.0"
+version = "1.0.1"
 description = "风光储综合能源容量规划与运行优化平台 (Wind-Solar-Storage capacity planning & operation optimization)"
 readme = "README.md"
 requires-python = ">=3.10"

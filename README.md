@@ -48,7 +48,7 @@
 到 [Releases](https://github.com/fangyuan7577/wss-capopt/releases) 下载 `.whl` 或 `.tar.gz`：
 
 ```bash
-pip install wss_capopt-1.0.0-py3-none-any.whl
+pip install wss_capopt-1.0.1-py3-none-any.whl
 wss-capopt run --wind 100 --pv 80 --battery 100 --power 50
 ```
 

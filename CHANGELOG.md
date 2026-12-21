@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+（暂无。）
+
+## [1.0.1] - 2026-12
+
 ### 新增
 
 - **CLI `mc` 子命令 + `uncertainty/mc_driver.py`**：把 `uncertainty` 里此前只有库函数的
