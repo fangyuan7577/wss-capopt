@@ -33,7 +33,7 @@
 | **运行调度** | 规则策略逐时能量平衡、弃电/自给率/自消纳统计 | `dispatch/` |
 | **优化配置** | 容量扫描（NPV 热力图）、**容量-运行联合 MILP**（0-1 投资 + 代表日 + CRF 年化）、LP 经济调度 | `optimization/` |
 | **运行策略** | **MPC 滚动优化（真接 MILP 求解器）** / 规则 / **两阶段随机规划（KMeans 场景缩减）**，统一对比 | `strategies/` |
-| **不确定性** | 蒙特卡洛（风/光/荷/价）+ 敏感性龙卷风 + 场景生成/缩减（库内函数，**暂无 CLI/看板入口**） | `uncertainty/` |
+| **不确定性** | 蒙特卡洛（风/光/荷/价）+ 敏感性龙卷风，`cli mc` 可对容量方案直接出 P10/P50/P90 与龙卷风排序；场景生成/缩减供两阶段随机使用（**看板暂无入口**） | `uncertainty/` |
 | **可视化** | 容量热力图、逐时能量流、收益瀑布、弃电统计、策略对比、Streamlit 看板 | `viz/` |
 | **对标验证** | 内部自洽校验（守恒/SOC/弃电率/口径一致性）+ 解析算例 + PyPSA 交叉校验 + windpowerlib 功率曲线校验 | `validation/` |
 | **SAM 对标** | 用户自带 SAM 数据 → 平台自算我方逐指标对比（可同源气象/负荷）；`cli sam` / 看板上传 | `validation/sam_compare.py` · `docs/SAM_BENCHMARK.md` |
@@ -82,7 +82,10 @@ python -m wss_capopt.cli compare --wind 100 --pv 80 --battery 100 --power 50 --s
 # 7) 导出逐时调度结果到 CSV
 python -m wss_capopt.cli export --wind 100 --pv 80 --battery 100 --power 50 -o dispatch.csv
 
-# 8) 启动交互看板
+# 8) 不确定性分析（蒙特卡洛 NPV/IRR 分位数 + 灵敏度龙卷风）
+python -m wss_capopt.cli mc --wind 100 --pv 80 --battery 100 --power 50 --samples 200
+
+# 9) 启动交互看板
 streamlit run src/wss_capopt/viz/dashboard.py
 ```
 
@@ -165,6 +168,11 @@ wss-capopt/
 - **机组启停 / 0-1 互斥（可选）**：`solve_dispatch_milp(unit_commitment=True)` 或
   `MPCStrategy(unit_commitment=True)` 时，同一时刻充放互斥、购售互斥（0-1 变量，真 MILP），
   物理更真实但更慢，**默认关闭**以保持既有 LP 口径与速度。
+- **不确定性分析口径（`cli mc`）**：在给定容量方案上，对风速/光伏/负荷/电价按正态乘子扰动
+  （变异系数 `--wind-cv/--pv-cv/--load-cv/--price-cv`，默认 8%/6%/5%/10%），逐样本重算得到
+  NPV/IRR 分布并取 P10/P50/P90 与 NPV>0 概率；灵敏度龙卷风对风/光装机、年用电量、购/上网电价
+  按 ±20%（负荷 ±10%）单因素扰动，按 NPV 摆动幅度排序。资源与负荷基于 `run_scenario` 的**合成数据**
+  （演示口径），样本重算走 `run_with_series`，与主流程同一套调度/现金流；`--seed` 固定随机种子，结果可复现。
 - **验证分层**：
   1. **内部自洽校验**（`python -m wss_capopt.validation.self_check`）——
      能量守恒 / SOC 边界 / 弃电率核对 / LCOE↔NPV↔IRR 口径一致性 / 固定容量规则策略手算基线。
@@ -196,6 +204,7 @@ wss-capopt/
 - [x] **内部自洽校验**（守恒 / SOC / 弃电率 / 口径一致性 / 规则基线，见 [`docs/SELF_CHECK.md`](docs/SELF_CHECK.md)）
 - [x] **看板支持策略对比与融资口径**
 - [x] **CLI `compare` / `export`**（策略横向对比 / 逐时结果导出 CSV）
+- [x] **CLI `mc`**（容量方案的蒙特卡洛 NPV/IRR 分位数 + 灵敏度龙卷风）
 - [x] **CLI `sam` + 看板上传 SAM 数据**（用户自带 SAM 数据，平台自算我方后逐指标对标）
 - [x] **同源数据对标**（用户可上传与 SAM 同一套气象/负荷 CSV，平台据此重算，消除数据源差异）
 - [x] **电网并网容量约束**（送出/受电上限 + 失负荷显式计入，可选）

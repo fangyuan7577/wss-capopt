@@ -9,6 +9,13 @@
 
 ### 新增
 
+- **CLI `mc` 子命令 + `uncertainty/mc_driver.py`**：把 `uncertainty` 里此前只有库函数的
+  蒙特卡洛 / 灵敏度龙卷风接到具体容量算例上，`cli mc` 直接输出 NPV/IRR 的 P10/P50/P90、
+  NPV>0 概率与龙卷风排序（`--samples/--seed/--*-cv` 可调，`--json` 或重定向给机器读）。
+  - `uncertainty/mc_driver.py::analyze_capacity_case()`：扰动风速/光伏/负荷/电价后
+    **逐样本走 `pipeline.run_with_series` 重算**，与主流程同一套调度/现金流，不另立公式。
+  - 基准 NPV 与 `run_scenario` 完全一致（`test_base_npv_matches_run_scenario` 守护）。
+  - 只对「固定容量 + 规则策略」做不确定性分析；资源/负荷为 `run_scenario` 的合成数据（演示口径）。
 - **同源数据对标**：用户可再上传与 SAM **同一套**的气象 / 负荷 CSV，平台据此重算我方出力，
   消除"合成气象 vs SAM 真实气象"的数据源差异，做到 apples-to-apples。
   - `data_sources/user_data.py`：`load_weather_csv` / `load_load_csv`，列名与单位自动识别

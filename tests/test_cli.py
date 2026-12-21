@@ -44,3 +44,15 @@ def test_cli_compare(capsys, strategies):
 def test_cli_compare_rejects_unknown_strategy():
     with pytest.raises(SystemExit):
         main(["compare", "--strategies", "rule,nope"])
+
+
+def test_cli_mc_json(capsys):
+    rc = main([
+        "mc", "--wind", "10", "--pv", "8", "--battery", "10", "--power", "5",
+        "--samples", "8", "--seed", "1", "--json",
+    ])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["case"]["wind_mw"] == 10
+    assert "monte_carlo" in out and "tornado" in out
+    assert len(out["tornado"]) >= 3

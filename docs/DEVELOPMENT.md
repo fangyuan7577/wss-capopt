@@ -49,6 +49,6 @@ pytest -q --cov=wss_capopt --cov-report=term-missing
 
 ## 后续扩展点
 
-- `optimization/milp.py`：加入 0-1 投资变量与滚动窗口 → 真正的容量-运行联合优化。
-- `strategies/__init__.py`：MPC 接入 `solve_dispatch_milp`。
-- `uncertainty`：场景生成用 K-means 聚类降维（scikit-learn）。
+- `optimization/milp.py`：可加入机组启停全时段建模（当前 `unit_commitment=True` 仅互斥充放/购售）。
+- `strategies/__init__.py`：两阶段随机的追索器若要换实现，需保持"不静默降级"（见 AGENTS 四.6）。
+- `uncertainty`：`cli mc` 已提供蒙特卡洛/龙卷风入口；后续可加看板区块。

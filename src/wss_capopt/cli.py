@@ -183,6 +183,70 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pretty_mc(s: dict) -> str:
+    """把不确定性分析结果排成人读摘要。"""
+    case = s["case"]
+    mc = s["monte_carlo"]
+
+    def money(v):
+        return f"{v/1e4:,.1f} 万元" if abs(v) >= 1e4 else f"{v:,.0f} 元"
+
+    npv = mc["npv"]
+    irr = mc["irr"]
+    irr_txt = f"{irr['p50']*100:.2f} %" if isinstance(irr["p50"], (int, float)) and abs(irr["p50"]) < 1e6 else "—"
+    lines = [
+        "=" * 52,
+        "  不确定性分析（蒙特卡洛 + 灵敏度）",
+        "=" * 52,
+        f"  算例  风电 {case['wind_mw']:.1f} MW / 光伏 {case['pv_mw']:.1f} MW / "
+        f"储能 {case['battery_mwh']:.1f} MWh / 功率 {case['battery_power_mw']:.1f} MW",
+        f"  样本  {mc['n_samples']} 次（seed={mc['seed']}）",
+        "-" * 52,
+        f"  基准 NPV      {money(case['base_npv']):>18}",
+        f"  NPV P10/P50/P90 {money(npv['p10'])} / {money(npv['p50'])} / {money(npv['p90'])}",
+        f"  NPV 均值/波动  {money(npv['mean'])}   CV {npv['cv']*100:.1f} %",
+        f"  NPV>0 概率    {mc['probability_positive_npv']*100:>13.1f} %",
+        f"  IRR P50       {irr_txt:>18}",
+        "-" * 52,
+        "  灵敏度（NPV 摆动幅度，从大到小）",
+    ]
+    for e in s["tornado"]:
+        lines.append(
+            f"    {e['parameter']:<8} {money(e['npv_low'])} → {money(e['npv_high'])}"
+            f"（摆动 {money(e['swing'])}）"
+        )
+    lines.append("=" * 52)
+    return "\n".join(lines)
+
+
+def cmd_mc(args: argparse.Namespace) -> int:
+    """对一个容量方案做蒙特卡洛 + 灵敏度分析。"""
+    from .uncertainty.mc_driver import analyze_capacity_case
+
+    result = analyze_capacity_case(
+        wind_mw=args.wind,
+        pv_mw=args.pv,
+        battery_mwh=args.battery,
+        battery_power_mw=args.power,
+        mean_wind_speed=args.mean_wind,
+        annual_load_mwh=args.load,
+        n_samples=args.samples,
+        seed=args.seed,
+        wind_cv=args.wind_cv,
+        pv_cv=args.pv_cv,
+        load_cv=args.load_cv,
+        price_cv=args.price_cv,
+    )
+    payload = result.to_dict()
+    want_json = getattr(args, "json", False) or (not sys.stdout.isatty())
+    if want_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(_pretty_mc(payload))
+        print("\n（如需机器可读 JSON，加 --json 或重定向输出）")
+    return 0
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     """跑一个容量方案并把逐时调度结果导出为 CSV。"""
     import csv
@@ -345,6 +409,22 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)")
     e.add_argument("--output", "-o", type=str, default="dispatch.csv", help="输出 CSV 路径")
     e.set_defaults(func=cmd_export)
+
+    m = sub.add_parser("mc", help="对一个容量方案做蒙特卡洛 + 灵敏度分析")
+    m.add_argument("--wind", type=float, default=100.0)
+    m.add_argument("--pv", type=float, default=80.0)
+    m.add_argument("--battery", type=float, default=100.0)
+    m.add_argument("--power", type=float, default=50.0)
+    m.add_argument("--mean-wind", type=float, default=7.5)
+    m.add_argument("--load", type=float, default=50_000.0)
+    m.add_argument("--samples", type=int, default=200, help="蒙特卡洛样本数")
+    m.add_argument("--seed", type=int, default=42, help="随机种子（结果可复现）")
+    m.add_argument("--wind-cv", type=float, default=0.08, help="风速扰动变异系数")
+    m.add_argument("--pv-cv", type=float, default=0.06, help="光伏扰动变异系数")
+    m.add_argument("--load-cv", type=float, default=0.05, help="负荷扰动变异系数")
+    m.add_argument("--price-cv", type=float, default=0.10, help="电价扰动变异系数")
+    m.add_argument("--json", action="store_true", help="输出机器可读 JSON（默认输出人读摘要）")
+    m.set_defaults(func=cmd_mc)
 
     sm = sub.add_parser("sam", help="SAM 对标：用户提供 SAM 数据，逐指标比对（可自动算我方）")
     sm.add_argument("--inputs", required=True, help="SAM 输入参数 CSV（docs/sam/inputs_template.csv 格式）")
