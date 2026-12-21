@@ -378,114 +378,114 @@ def cmd_sam(args: argparse.Namespace) -> int:
     return 0 if result.all_ok else 1
 
 
+def _add_site_params(sp, cap_type, defaults):
+    """给子命令加「方案通用参数」：风光储容量/功率、风速、负荷、并网送出/受电上限。
+
+    cap_type 是风光储容量参数的类型：run 系为 float（MW/MWh 数值），scan/optimize 为 str（档位网格）。
+    defaults 是各子命令默认值的字典；只加 defaults 里出现的键（顺序固定）。
+    """
+    types = {
+        "wind": cap_type, "pv": cap_type, "battery": cap_type, "power": float,
+        "mean_wind": float, "load": float, "export_limit": float, "import_limit": float,
+    }
+    helps = {
+        "export_limit": "并网送出容量上限 (MW)，不填则不限",
+        "import_limit": "电网受电容量上限 (MW)，不填则不限",
+    }
+    for dest in ("wind", "pv", "battery", "power", "mean_wind", "load", "export_limit", "import_limit"):
+        if dest not in defaults:
+            continue
+        sp.add_argument("--" + dest.replace("_", "-"), type=types[dest], default=defaults[dest],
+                        help=helps.get(dest))
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="wss-capopt", description="风光储容量规划与运行优化平台 CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    r = sub.add_parser("run", help="运行单个容量方案的仿真")
-    r.add_argument("--wind", type=float, default=100.0)
-    r.add_argument("--pv", type=float, default=80.0)
-    r.add_argument("--battery", type=float, default=100.0)
-    r.add_argument("--power", type=float, default=50.0)
-    r.add_argument("--mean-wind", type=float, default=7.5)
-    r.add_argument("--load", type=float, default=50_000.0)
-    r.add_argument("--export-limit", type=float, default=None, help="并网送出容量上限 (MW)，不填则不限")
-    r.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)，不填则不限")
-    r.add_argument("--json", action="store_true", help="输出机器可读 JSON（默认输出人读摘要）")
-    r.set_defaults(func=cmd_run)
+    def _add(name, help, func, battery_type, defaults, extra=None):
+        sp = sub.add_parser(name, help=help)
+        _add_site_params(sp, battery_type, defaults)
+        if extra:
+            extra(sp)
+        sp.set_defaults(func=func)
+        return sp
 
-    s = sub.add_parser("scan", help="容量扫描并给出最优方案")
-    s.add_argument("--wind", type=str, default="0,50,100,150")
-    s.add_argument("--pv", type=str, default="0,40,80,120")
-    s.add_argument("--battery", type=str, default="0,100,200")
-    s.add_argument("--mean-wind", type=float, default=7.5)
-    s.add_argument("--load", type=float, default=50_000.0)
-    s.add_argument("--export-limit", type=float, default=None, help="并网送出容量上限 (MW)")
-    s.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)")
-    s.set_defaults(func=cmd_scan)
+    _add("run", "运行单个容量方案的仿真", cmd_run, float, dict(
+        wind=100.0, pv=80.0, battery=100.0, power=50.0, mean_wind=7.5, load=50_000.0,
+        export_limit=None, import_limit=None),
+        extra=lambda sp: sp.add_argument("--json", action="store_true",
+                                         help="输出机器可读 JSON（默认输出人读摘要）"))
 
-    o = sub.add_parser("optimize", help="容量-运行联合优化（MILP，真 0-1 投资决策）")
-    o.add_argument("--wind", type=str, default="0,50,100,150,200", help="风电候选档位 (MW)")
-    o.add_argument("--pv", type=str, default="0,40,80,120,160", help="光伏候选档位 (MW)")
-    o.add_argument("--battery", type=str, default="0,50,100,150,200", help="储能候选档位 (MWh)")
-    o.add_argument("--export-limit", type=float, default=None, help="并网限额 (MW)，不填则不限")
-    o.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)，不填则不限")
-    o.add_argument("--price-import", type=float, default=0.65)
-    o.add_argument("--price-export", type=float, default=0.35)
-    o.add_argument("--mean-wind", type=float, default=7.5)
-    o.add_argument("--load", type=float, default=200_000.0)
-    o.add_argument("--days", type=int, default=4, help="代表日数量")
-    o.set_defaults(func=cmd_optimize)
+    _add("scan", "容量扫描并给出最优方案", cmd_scan, str, dict(
+        wind="0,50,100,150", pv="0,40,80,120", battery="0,100,200", mean_wind=7.5,
+        load=50_000.0, export_limit=None, import_limit=None))
 
-    rr = sub.add_parser("real", help="真实气象(Open-Meteo)驱动的容量方案仿真")
-    rr.add_argument("--wind", type=float, default=150.0)
-    rr.add_argument("--pv", type=float, default=120.0)
-    rr.add_argument("--battery", type=float, default=100.0)
-    rr.add_argument("--power", type=float, default=50.0)
-    rr.add_argument("--lat", type=float, default=39.9, help="纬度（默认北京）")
-    rr.add_argument("--lon", type=float, default=116.4, help="经度（默认北京）")
-    rr.add_argument("--year", type=int, default=2024)
-    rr.add_argument("--load", type=float, default=400_000.0)
-    rr.add_argument("--load-source", choices=["template", "opsd"], default="template",
-                    help="负荷来源：template(模板) 或 opsd(OPSD 真实负荷)")
-    rr.add_argument("--load-country", choices=["DE", "FR"], default="DE")
-    rr.set_defaults(func=cmd_real)
+    def _optimize_extra(sp):
+        sp.add_argument("--price-import", type=float, default=0.65)
+        sp.add_argument("--price-export", type=float, default=0.35)
+        sp.add_argument("--days", type=int, default=4, help="代表日数量")
 
-    c = sub.add_parser("compare", help="同一算例横向对比多种运行策略（规则 / MPC）")
-    c.add_argument("--wind", type=float, default=100.0)
-    c.add_argument("--pv", type=float, default=80.0)
-    c.add_argument("--battery", type=float, default=100.0)
-    c.add_argument("--power", type=float, default=50.0)
-    c.add_argument("--mean-wind", type=float, default=7.5)
-    c.add_argument("--load", type=float, default=50_000.0)
-    c.add_argument("--price-import", type=float, default=0.65)
-    c.add_argument("--price-export", type=float, default=0.35)
-    c.add_argument("--export-limit", type=float, default=None, help="并网送出容量上限 (MW)")
-    c.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)")
-    c.add_argument("--unit-commitment", action="store_true",
-                   help="MPC 窗口启用 0-1 启停（充放/购售互斥），更真实但更慢")
-    c.add_argument("--strategies", type=str, default="rule,mpc", help="逗号分隔的策略名，如 rule,mpc")
-    c.set_defaults(func=cmd_compare)
+    _add("optimize", "容量-运行联合优化（MILP，真 0-1 投资决策）", cmd_optimize, str, dict(
+        wind="0,50,100,150,200", pv="0,40,80,120,160", battery="0,50,100,150,200",
+        mean_wind=7.5, load=200_000.0, export_limit=None, import_limit=None),
+        extra=_optimize_extra)
 
-    e = sub.add_parser("export", help="跑一个容量方案并把逐时调度结果导出为 CSV")
-    e.add_argument("--wind", type=float, default=100.0)
-    e.add_argument("--pv", type=float, default=80.0)
-    e.add_argument("--battery", type=float, default=100.0)
-    e.add_argument("--power", type=float, default=50.0)
-    e.add_argument("--mean-wind", type=float, default=7.5)
-    e.add_argument("--load", type=float, default=50_000.0)
-    e.add_argument("--export-limit", type=float, default=None, help="并网送出容量上限 (MW)")
-    e.add_argument("--import-limit", type=float, default=None, help="电网受电容量上限 (MW)")
-    e.add_argument("--output", "-o", type=str, default="dispatch.csv", help="输出 CSV 路径")
-    e.set_defaults(func=cmd_export)
+    def _real_extra(sp):
+        sp.add_argument("--lat", type=float, default=39.9, help="纬度（默认北京）")
+        sp.add_argument("--lon", type=float, default=116.4, help="经度（默认北京）")
+        sp.add_argument("--year", type=int, default=2024)
+        sp.add_argument("--load-source", choices=["template", "opsd"], default="template",
+                        help="负荷来源：template(模板) 或 opsd(OPSD 真实负荷)")
+        sp.add_argument("--load-country", choices=["DE", "FR"], default="DE")
 
-    m = sub.add_parser("mc", help="对一个容量方案做蒙特卡洛 + 灵敏度分析")
-    m.add_argument("--wind", type=float, default=100.0)
-    m.add_argument("--pv", type=float, default=80.0)
-    m.add_argument("--battery", type=float, default=100.0)
-    m.add_argument("--power", type=float, default=50.0)
-    m.add_argument("--mean-wind", type=float, default=7.5)
-    m.add_argument("--load", type=float, default=50_000.0)
-    m.add_argument("--samples", type=int, default=200, help="蒙特卡洛样本数")
-    m.add_argument("--seed", type=int, default=42, help="随机种子（结果可复现）")
-    m.add_argument("--wind-cv", type=float, default=0.08, help="风速扰动变异系数")
-    m.add_argument("--pv-cv", type=float, default=0.06, help="光伏扰动变异系数")
-    m.add_argument("--load-cv", type=float, default=0.05, help="负荷扰动变异系数")
-    m.add_argument("--price-cv", type=float, default=0.10, help="电价扰动变异系数")
-    m.add_argument("--json", action="store_true", help="输出机器可读 JSON（默认输出人读摘要）")
-    m.set_defaults(func=cmd_mc)
+    _add("real", "真实气象(Open-Meteo)驱动的容量方案仿真", cmd_real, float, dict(
+        wind=150.0, pv=120.0, battery=100.0, power=50.0, load=400_000.0),
+        extra=_real_extra)
 
-    sm = sub.add_parser("sam", help="SAM 对标：用户提供 SAM 数据，逐指标比对（可自动算我方）")
-    sm.add_argument("--inputs", required=True, help="SAM 输入参数 CSV（docs/sam/inputs_template.csv 格式）")
-    sm.add_argument("--outputs", required=True, help="SAM 输出结果 CSV（docs/sam/outputs_template.csv 格式）")
-    sm.add_argument("--auto-ours", action="store_true",
-                    help="由平台按 SAM 参数自算「我方」结果（用户只需放 SAM 数据）")
-    sm.add_argument("--weather-csv", default=None,
-                    help="可选：与 SAM 同源的气象 CSV（含 time/ghi/temp/wind100 列），用于同源对标")
-    sm.add_argument("--load-csv", default=None,
-                    help="可选：与 SAM 同源的负荷 CSV（含 time/load 列，MW）")
-    sm.add_argument("--out", default=None, help="可选：Markdown 报告写入路径")
-    sm.set_defaults(func=cmd_sam)
+    def _compare_extra(sp):
+        sp.add_argument("--price-import", type=float, default=0.65)
+        sp.add_argument("--price-export", type=float, default=0.35)
+        sp.add_argument("--unit-commitment", action="store_true",
+                        help="MPC 窗口启用 0-1 启停（充放/购售互斥），更真实但更慢")
+        sp.add_argument("--strategies", type=str, default="rule,mpc", help="逗号分隔的策略名，如 rule,mpc")
+
+    _add("compare", "同一算例横向对比多种运行策略（规则 / MPC）", cmd_compare, float, dict(
+        wind=100.0, pv=80.0, battery=100.0, power=50.0, mean_wind=7.5, load=50_000.0,
+        export_limit=None, import_limit=None),
+        extra=_compare_extra)
+
+    _add("export", "跑一个容量方案并把逐时调度结果导出为 CSV", cmd_export, float, dict(
+        wind=100.0, pv=80.0, battery=100.0, power=50.0, mean_wind=7.5, load=50_000.0,
+        export_limit=None, import_limit=None),
+        extra=lambda sp: sp.add_argument("--output", "-o", type=str, default="dispatch.csv", help="输出 CSV 路径"))
+
+    def _mc_extra(sp):
+        sp.add_argument("--samples", type=int, default=200, help="蒙特卡洛样本数")
+        sp.add_argument("--seed", type=int, default=42, help="随机种子（结果可复现）")
+        sp.add_argument("--wind-cv", type=float, default=0.08, help="风速扰动变异系数")
+        sp.add_argument("--pv-cv", type=float, default=0.06, help="光伏扰动变异系数")
+        sp.add_argument("--load-cv", type=float, default=0.05, help="负荷扰动变异系数")
+        sp.add_argument("--price-cv", type=float, default=0.10, help="电价扰动变异系数")
+        sp.add_argument("--json", action="store_true", help="输出机器可读 JSON（默认输出人读摘要）")
+
+    _add("mc", "对一个容量方案做蒙特卡洛 + 灵敏度分析", cmd_mc, float, dict(
+        wind=100.0, pv=80.0, battery=100.0, power=50.0, mean_wind=7.5, load=50_000.0),
+        extra=_mc_extra)
+
+    def _sam_extra(sp):
+        sp.add_argument("--inputs", required=True, help="SAM 输入参数 CSV（docs/sam/inputs_template.csv 格式）")
+        sp.add_argument("--outputs", required=True, help="SAM 输出结果 CSV（docs/sam/outputs_template.csv 格式）")
+        sp.add_argument("--auto-ours", action="store_true",
+                        help="由平台按 SAM 参数自算「我方」结果（用户只需放 SAM 数据）")
+        sp.add_argument("--weather-csv", default=None,
+                        help="可选：与 SAM 同源的气象 CSV（含 time/ghi/temp/wind100 列），用于同源对标")
+        sp.add_argument("--load-csv", default=None,
+                        help="可选：与 SAM 同源的负荷 CSV（含 time/load 列，MW）")
+        sp.add_argument("--out", default=None, help="可选：Markdown 报告写入路径")
+
+    _add("sam", "SAM 对标：用户提供 SAM 数据，逐指标比对（可自动算我方）", cmd_sam, None, dict(),
+        extra=_sam_extra)
 
     return p
 

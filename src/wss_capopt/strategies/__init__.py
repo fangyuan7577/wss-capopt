@@ -16,7 +16,7 @@ import numpy as np
 
 from ..config import BatterySpec
 from ..dispatch.rules import simulate_rule_dispatch
-from ..dispatch.simulator import DispatchResult
+from ..dispatch.simulator import DispatchResult, build_dispatch_result
 from ..models.storage import BatterySimulator
 from ..scenario import Scenario
 
@@ -311,64 +311,29 @@ def merge_scenario_results(results: list[DispatchResult], weights: np.ndarray) -
         u = getattr(r, "unserved_mwh", None)
         return u if (u is not None and len(u) == len(base.hours)) else np.zeros(len(base.hours))
 
-    return DispatchResult(
+    merged = build_dispatch_result(
+        wsum("wind_mw"), wsum("pv_mw"), wsum("load_mw"),
+        wsum("battery_charge_mw"), wsum("battery_discharge_mw"), wsum("soc"),
+        wsum("to_load_mwh"), wsum("curtail_mwh"), wsum("grid_export_mwh"), wsum("grid_import_mwh"),
+        unserved=sum(w * _uns(r) for w, r in zip(weights, results)),
         hours=base.hours,
-        wind_mw=wsum("wind_mw"),
-        pv_mw=wsum("pv_mw"),
-        load_mw=wsum("load_mw"),
-        gen_total_mw=wsum("gen_total_mw"),
-        battery_charge_mw=wsum("battery_charge_mw"),
-        battery_discharge_mw=wsum("battery_discharge_mw"),
-        soc=wsum("soc"),
-        to_load_mwh=wsum("to_load_mwh"),
-        curtail_mwh=wsum("curtail_mwh"),
-        grid_export_mwh=wsum("grid_export_mwh"),
-        grid_import_mwh=wsum("grid_import_mwh"),
-        unserved_mwh=sum(w * _uns(r) for w, r in zip(weights, results)),
-        annual_gen_mwh=float(sum(w * r.annual_gen_mwh for w, r in zip(weights, results))),
-        annual_load_mwh=float(sum(w * r.annual_load_mwh for w, r in zip(weights, results))),
-        annual_curtail_mwh=float(sum(w * r.annual_curtail_mwh for w, r in zip(weights, results))),
-        curtailment_rate=float(sum(w * r.curtailment_rate for w, r in zip(weights, results))),
-        self_sufficiency=float(sum(w * r.self_sufficiency for w, r in zip(weights, results))),
-        self_consumption=float(sum(w * r.self_consumption for w, r in zip(weights, results))),
-        renewable_fraction=float(sum(w * r.renewable_fraction for w, r in zip(weights, results))),
     )
+    # 比率类指标沿用"各场景之比的概率加权平均"口径（历史行为，且 self_sufficiency 会在
+    # 策略对比表里展示），与 from_hourly 的"按合并电量整体算比率"不同，故显式覆盖以保持不变。
+    merged.curtailment_rate = float(sum(w * r.curtailment_rate for w, r in zip(weights, results)))
+    merged.self_sufficiency = float(sum(w * r.self_sufficiency for w, r in zip(weights, results)))
+    merged.self_consumption = float(sum(w * r.self_consumption for w, r in zip(weights, results)))
+    merged.renewable_fraction = float(sum(w * r.renewable_fraction for w, r in zip(weights, results)))
+    return merged
 
 
 # --------------------------------------------------------------------------- #
 # 工具：由逐时数组组装 DispatchResult
 # --------------------------------------------------------------------------- #
 def _build_result(wind, pv, load, charge, discharge, soc, to_load, cur, exp, imp, unserved=None) -> DispatchResult:
-    n = len(load)
-    gen = wind + pv
-    annual_gen = float(gen.sum())
-    annual_load = float(load.sum())
-    annual_curtail = float(cur.sum())
-    annual_import = float(imp.sum())
-    if unserved is None:
-        unserved = np.zeros(n)
-    return DispatchResult(
-        hours=np.arange(n),
-        wind_mw=wind,
-        pv_mw=pv,
-        load_mw=load,
-        gen_total_mw=gen,
-        battery_charge_mw=charge,
-        battery_discharge_mw=discharge,
-        soc=soc,
-        to_load_mwh=to_load,
-        curtail_mwh=cur,
-        grid_export_mwh=exp,
-        grid_import_mwh=imp,
-        unserved_mwh=unserved,
-        annual_gen_mwh=annual_gen,
-        annual_load_mwh=annual_load,
-        annual_curtail_mwh=annual_curtail,
-        curtailment_rate=annual_curtail / annual_gen if annual_gen > 0 else 0.0,
-        self_sufficiency=1.0 - annual_import / annual_load if annual_load > 0 else 0.0,
-        self_consumption=float(to_load.sum()) / annual_gen if annual_gen > 0 else 0.0,
-        renewable_fraction=annual_gen / annual_load if annual_load > 0 else 0.0,
-    )
+    """由逐时数组组装 DispatchResult（统一走 build_dispatch_result 的指标口径）。"""
+    return build_dispatch_result(wind, pv, load, charge, discharge, soc, to_load, cur, exp, imp,
+                                 unserved=unserved)
 
 
 # --------------------------------------------------------------------------- #

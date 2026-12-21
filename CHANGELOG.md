@@ -51,6 +51,17 @@
 - **CLI**：`compare` / `export` 增加 `--export-limit` / `--import-limit`；`compare` 增加
   `--unit-commitment`；`export` 的 CSV 增加 `unserved_mwh` 列。
 
+### 变更
+
+- **内部去重（不改任何口径、数值不变）**：把规则策略、MPC、两阶段随机、`_build_result`、
+  `merge_scenario_results` 及 `pipeline` 三处 `ScenarioResult` 构造中重复计算的
+  `annual_* / 自给率 / 自消纳率 / 弃电率` 收敛到 `dispatch.simulator.build_dispatch_result()`
+  一处；`ScenarioResult.assemble()` 统一场景结果组装。规则策略与场景合并的比率口径
+  （前者用 `to_load` 自消纳口径、后者用概率加权）显式保留，行为与原实现逐值一致
+  （`test_dispatch_factory.py` 守护）。顺带把 `cli.build_parser` 的重复参数声明收敛为
+  `_add_site_params` 帮助函数、删除 `solve_joint_capacity_milp` 中从未使用也无调用方的
+  `initial_soc_frac` 形参；`cli.py` 减少约 80 行，总语句数下降、重复块 38→34。
+
 ### 修复
 
 - 修正 `docs/sam/inputs_template.csv`、`outputs_template.csv` 中 `notes` 列的 GBK 乱码（改为正确 UTF-8 中文）。

@@ -89,11 +89,11 @@ def run_real_scenario(
         wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
         battery_power_mw=battery_power_mw, res=res, econ=econ,
     )
-    return ScenarioResult(
-        dispatch=res,
-        cashflow=cf,
+    return ScenarioResult.assemble(
         wind_mw=wind_mw,
         pv_mw=pv_mw,
         battery_mwh=battery_mwh,
         battery_power_mw=battery_power_mw,
+        res=res,
+        cf=cf,
     )

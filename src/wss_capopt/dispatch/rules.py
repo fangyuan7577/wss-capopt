@@ -16,7 +16,7 @@ import numpy as np
 
 from ..config import BatterySpec
 from ..models.storage import BatterySimulator
-from .simulator import DispatchResult
+from .simulator import DispatchResult, build_dispatch_result
 
 
 def simulate_rule_dispatch(
@@ -97,33 +97,14 @@ def simulate_rule_dispatch(
             unserved[t] = deficit - allowed_imp
 
     hours = np.arange(n)
-    annual_gen = float(gen.sum())
-    annual_load = float(load.sum())
-    annual_curtail = float(curtail.sum())
-    annual_import = float(imp.sum())
-
-    return DispatchResult(
-        hours=hours,
-        wind_mw=wind,
-        pv_mw=pv,
-        load_mw=load,
-        gen_total_mw=gen,
-        battery_charge_mw=charge,
-        battery_discharge_mw=discharge,
-        soc=soc,
-        to_load_mwh=to_load,
-        curtail_mwh=curtail,
-        grid_export_mwh=export,
-        grid_import_mwh=imp,
-        unserved_mwh=unserved,
-        annual_gen_mwh=annual_gen,
-        annual_load_mwh=annual_load,
-        annual_curtail_mwh=annual_curtail,
-        curtailment_rate=annual_curtail / annual_gen if annual_gen > 0 else 0.0,
-        self_sufficiency=1.0 - annual_import / annual_load if annual_load > 0 else 0.0,
-        self_consumption=direct_stat_self_consumption(to_load, discharge, annual_gen),
-        renewable_fraction=(annual_gen) / annual_load if annual_load > 0 else 0.0,
+    res = build_dispatch_result(
+        wind, pv, load, charge, discharge, soc, to_load, curtail, export, imp,
+        unserved=unserved, hours=hours,
     )
+    # 注意：规则策略的自消纳率历史上用 to_load 自身口径（不含储能放电），
+    # 与默认口径不同，故在此显式覆盖，保持既有数值不变。
+    res.self_consumption = direct_stat_self_consumption(to_load, discharge, res.annual_gen_mwh)
+    return res
 
 
 def direct_stat_self_consumption(to_load: np.ndarray, discharge: np.ndarray, annual_gen: float) -> float:

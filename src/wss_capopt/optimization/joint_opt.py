@@ -136,7 +136,6 @@ def solve_joint_capacity_milp(
     round_trip_efficiency: float = 0.88,
     soc_min_frac: float = 0.10,
     soc_max_frac: float = 0.90,
-    initial_soc_frac: float = 0.50,
     export_limit_mw: float | None = None,
     import_limit_mw: float | None = None,
     time_limit_s: float = 120.0,
@@ -273,8 +272,7 @@ def solve_joint_capacity_milp(
 
     # 说明：储能采用"日循环"建模——首尾 SOC 必须相等（见 soc_rule 中 t=0 引用末时段），
     # 因此模型无法靠"初始电量白嫖"或"跨日转移"造假收益，SOC 只受上下限约束，
-    # 具体充放时序完全由优化器在窗口内决定。initial_soc_frac 仅作为结果展示的参考值，
-    # 不强行绑定初始 SOC（强行固定会与日循环约束冲突）。
+    # 具体充放时序完全由优化器在窗口内决定。
 
     # ---- 目标：年净收益 ----
     def obj_rule(m):

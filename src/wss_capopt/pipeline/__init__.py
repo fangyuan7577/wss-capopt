@@ -28,6 +28,30 @@ class ScenarioResult:
     battery_power_mw: float
     finance: object | None = None   # Optional[economics.finance.FinanceResult]
 
+    @classmethod
+    def assemble(
+        cls,
+        *,
+        wind_mw: float,
+        pv_mw: float,
+        battery_mwh: float,
+        battery_power_mw: float,
+        res: DispatchResult,
+        cf: CashFlowResult,
+        finance: object | None = None,
+    ) -> "ScenarioResult":
+        """统一由容量参数 + 调度结果 + 现金流组装场景结果（run_scenario / run_with_series /
+        run_real_scenario 共用，避免三处重复填字段）。"""
+        return cls(
+            dispatch=res,
+            cashflow=cf,
+            wind_mw=wind_mw,
+            pv_mw=pv_mw,
+            battery_mwh=battery_mwh,
+            battery_power_mw=battery_power_mw,
+            finance=finance,
+        )
+
     def summary(self) -> dict:
         out = {
             "wind_mw": self.wind_mw,
@@ -192,13 +216,13 @@ def run_scenario(
             tax=fcfg.get("tax"),
         )
 
-    return ScenarioResult(
-        dispatch=res,
-        cashflow=cf,
+    return ScenarioResult.assemble(
         wind_mw=wind_mw,
         pv_mw=pv_mw,
         battery_mwh=battery_mwh,
         battery_power_mw=battery_power_mw,
+        res=res,
+        cf=cf,
         finance=fin,
     )
 
@@ -249,11 +273,11 @@ def run_with_series(
         wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
         battery_power_mw=battery_power_mw, res=res, econ=econ,
     )
-    return ScenarioResult(
-        dispatch=res,
-        cashflow=cf,
+    return ScenarioResult.assemble(
         wind_mw=wind_mw,
         pv_mw=pv_mw,
         battery_mwh=battery_mwh,
         battery_power_mw=battery_power_mw,
+        res=res,
+        cf=cf,
     )
