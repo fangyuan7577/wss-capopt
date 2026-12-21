@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 
@@ -151,11 +150,6 @@ def air_density(temperature_c: float | np.ndarray, pressure_pa: float | np.ndarr
     return np.asarray(pressure_pa, dtype=float) / (R_DRY_AIR * t_k)
 
 
-def pressure_from_altitude(altitude_m: float) -> float:
-    """由海拔估算标准大气压（Pa），简化气压高度公式。"""
-    return 101325.0 * (1.0 - 2.25577e-5 * altitude_m) ** 5.25588
-
-
 # --------------------------------------------------------------------------- #
 # 功率曲线
 # --------------------------------------------------------------------------- #
@@ -193,11 +187,6 @@ class TablePowerCurve:
             raise ValueError("speeds 与 powers 长度必须一致")
         if np.any(np.diff(self.speeds) <= 0):
             raise ValueError("speeds 必须严格递增")
-
-    @classmethod
-    def from_csv(cls, path: str | Path, skip_header: int = 1) -> "TablePowerCurve":
-        data = np.loadtxt(path, delimiter=",", skiprows=skip_header)
-        return cls(data[:, 0], data[:, 1])
 
     def power(self, v: np.ndarray) -> np.ndarray:
         v = np.asarray(v, dtype=float)

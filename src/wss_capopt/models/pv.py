@@ -131,12 +131,6 @@ def pv_power_output(
     return np.clip(power, 0.0, capacity_mw * (1.0 - spec.system_loss))
 
 
-def pv_annual_energy(poa_wm2: np.ndarray, capacity_mw: float, spec: PVSpec, year: int = 1) -> float:
-    """由 POA 时序估算年发电量（MWh），假设组件温度用环境温度近似。"""
-    power = pv_power_output(poa_wm2, np.full_like(np.asarray(poa_wm2, float), STC_TEMPERATURE), capacity_mw, spec, year=year)
-    return float(np.sum(power))  # 逐时 MW × 1h = MWh
-
-
 # --------------------------------------------------------------------------- #
 # 简化 GHI 合成（用于无外部气象数据时的演示/测试）
 # --------------------------------------------------------------------------- #
