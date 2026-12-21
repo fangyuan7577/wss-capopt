@@ -21,11 +21,16 @@ from . import monte_carlo, sensitivity_tornado
 
 @dataclass
 class UncertaintyAnalysis:
-    """一次不确定性分析的完整结果（JSON 友好）。"""
+    """一次不确定性分析的完整结果（JSON 友好）。
+
+    ``npv_samples`` 保留全部样本，供看板画分布直方图；**不**进入 ``to_dict()``
+    （避免 CLI 的 JSON 体积膨胀，分位数已在 ``monte_carlo`` 摘要里）。
+    """
 
     case: dict
     monte_carlo: dict
     tornado: list[dict]
+    npv_samples: np.ndarray
 
     def to_dict(self) -> dict:
         return {"case": self.case, "monte_carlo": self.monte_carlo, "tornado": self.tornado}
@@ -225,4 +230,4 @@ def analyze_capacity_case(
         "base_npv": evaluate(wind0, pv0, load_base, econ.price_export)[0],
     }
 
-    return UncertaintyAnalysis(case=case, monte_carlo=mc_summary, tornado=entries)
+    return UncertaintyAnalysis(case=case, monte_carlo=mc_summary, tornado=entries, npv_samples=npvs)

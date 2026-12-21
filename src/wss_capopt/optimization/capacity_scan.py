@@ -158,6 +158,7 @@ def capacity_scan(
     price_import: np.ndarray | float | None = None,
     price_export: np.ndarray | float | None = None,
     progress: bool = False,
+    progress_callback=None,
     include_environmental: bool = False,
     export_limit_mw: float | None = None,
     import_limit_mw: float | None = None,
@@ -187,4 +188,6 @@ def capacity_scan(
         result.points.append(pt)
         if progress and (i + 1) % 10 == 0:
             print(f"  scanned {i + 1}/{len(combos)}")
+        if progress_callback is not None:
+            progress_callback(i + 1, len(combos), pt)
     return result

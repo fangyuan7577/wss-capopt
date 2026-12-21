@@ -75,14 +75,33 @@ def curtailment_profile(result, *, n_hours: int = 168, title="弃电统计"):
 
 
 def tornado_chart(entries, title="敏感性龙卷风图"):
-    """龙卷风图：各参数对 NPV 的影响区间。"""
+    """龙卷风图：各参数对 NPV 的影响区间（以基准 NPV 为中心左右展开）。
+
+    ``entries`` 可传 ``uncertainty.TornadoEntry`` 列表，也可传
+    ``mc_driver.analyze_capacity_case()`` 返回的 dict 列表（含 parameter/npv_low/npv_high）。
+    基准 NPV 取各条目 ``npv_low``/``npv_high`` 的中点（比"用参数值当基准"更稳健）。
+    """
     go = _go()
-    base = entries[0].base_value if entries else 0.0
-    names = [e.parameter for e in entries]
-    lows = [e.npv_low for e in entries]
-    highs = [e.npv_high for e in entries]
+
+    def _get(e, name, default=None):
+        return e.get(name, default) if isinstance(e, dict) else getattr(e, name, default)
+
+    names = [_get(e, "parameter") for e in entries]
+    lows = [_get(e, "npv_low") for e in entries]
+    highs = [_get(e, "npv_high") for e in entries]
+    base = float(np.mean([(lo + hi) / 2 for lo, hi in zip(lows, highs)])) if entries else 0.0
     fig = go.Figure()
     fig.add_trace(go.Bar(y=names, x=[lo - base for lo in lows], orientation="h", name="低值"))
     fig.add_trace(go.Bar(y=names, x=[h - base for h in highs], orientation="h", name="高值"))
     fig.update_layout(barmode="overlay", title=title, xaxis_title="NPV 变化 (元)", template="plotly_white")
+    return fig
+
+
+def npv_distribution(samples, *, title="NPV 分布（蒙特卡洛）", bins: int = 40):
+    """蒙特卡洛 NPV 样本的直方图。"""
+    go = _go()
+    fig = go.Figure(data=[go.Histogram(x=np.asarray(samples, dtype=float), nbinsx=bins, name="NPV")])
+    fig.update_layout(
+        title=title, xaxis_title="NPV (元)", yaxis_title="样本数", template="plotly_white"
+    )
     return fig

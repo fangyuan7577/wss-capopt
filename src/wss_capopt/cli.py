@@ -74,6 +74,41 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _make_scan_progress(label: str = "容量扫描"):
+    """扫描进度回调：在交互终端里以 \\r 刷新一行进度（不污染 stdout 的 JSON）。
+
+    非交互（管道/测试）时静默，保证机器契约不变。
+    """
+    tty = sys.stderr.isatty()
+
+    def _cb(done: int, total: int, _pt) -> None:
+        if tty and total:
+            sys.stderr.write(f"\r{label} {done}/{total} ...")
+            sys.stderr.flush()
+            if done == total:
+                sys.stderr.write("\n")
+                sys.stderr.flush()
+
+    return _cb
+
+
+def _make_strategy_progress(names: list[str]):
+    """策略对比进度回调：逐个策略开始时在 stderr 提示（终端才显示）。"""
+    tty = sys.stderr.isatty()
+    idx = {"i": 0}
+
+    def _cb() -> None:
+        if tty:
+            idx["i"] += 1
+            sys.stderr.write(f"\r策略对比 {idx['i']}/{len(names)}：{names[idx['i']-1]} ...")
+            sys.stderr.flush()
+            if idx["i"] == len(names):
+                sys.stderr.write("\n")
+                sys.stderr.flush()
+
+    return _cb
+
+
 def cmd_scan(args: argparse.Namespace) -> int:
     # 用基准运行生成单位出力与负荷曲线
     base = run_scenario(
@@ -94,6 +129,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
         econ=econ,
         export_limit_mw=args.export_limit,
         import_limit_mw=args.import_limit,
+        progress_callback=_make_scan_progress("容量扫描"),
     )
     best = scan.best_by("npv")
     print(json.dumps(best.__dict__, ensure_ascii=False, indent=2))
@@ -172,12 +208,25 @@ def cmd_compare(args: argparse.Namespace) -> int:
         raise SystemExit(f"未知策略: {unknown}，可选: {sorted(registry)}")
     strategies = [registry[n]() for n in names]
 
+    # 逐策略进度提示（终端可见，stderr，不影响 stdout 的 JSON 契约）
+    _progress = _make_strategy_progress(names)
+    _wrapped = []
+    for _s in strategies:
+        _orig_run = _s.run
+
+        def _run_with_progress(*a, _orig=_orig_run, **_kw):
+            _progress()
+            return _orig(*a, **_kw)
+
+        _s.run = _run_with_progress
+        _wrapped.append(_s)
+
     rows = compare_strategies(
         wind_mw=wind, pv_mw=pv, load_mw=load,
         battery_capacity_mwh=args.battery, battery_power_mw=args.power,
         price_import=args.price_import, price_export=args.price_export,
         export_limit_mw=args.export_limit, import_limit_mw=args.import_limit,
-        strategies=strategies,
+        strategies=_wrapped,
     )
     print(json.dumps([r.__dict__ for r in rows], ensure_ascii=False, indent=2))
     return 0

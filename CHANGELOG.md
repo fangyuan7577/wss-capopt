@@ -9,6 +9,14 @@
 
 ### 新增
 
+- **看板「不确定性分析」区块**：滑块调样本数与扰动幅度，一键对当前容量方案出
+  NPV P10/P50/P90、NPV>0 概率与 IRR 分位数，并画 NPV 分布直方图 + 灵敏度龙卷风。
+  与 `cli mc` 共用 `uncertainty/mc_driver.py`，口径一致。
+- **`viz.charts.npv_distribution()`**：蒙特卡洛 NPV 直方图。
+- **`capacity_scan(progress_callback=...)`**：扫描每个方案后回调 `(done, total, point)`，
+  供看板进度条与 CLI 进度提示复用（既有 `progress=True` 保留）。
+- **CLI `compare` / `scan` 进度提示**：交互终端在 `stderr` 显示逐策略/逐网格进度
+  （`\\r` 刷新）；非交互（管道/测试）静默，`stdout` 的 JSON 契约不变。
 - **CLI `mc` 子命令 + `uncertainty/mc_driver.py`**：把 `uncertainty` 里此前只有库函数的
   蒙特卡洛 / 灵敏度龙卷风接到具体容量算例上，`cli mc` 直接输出 NPV/IRR 的 P10/P50/P90、
   NPV>0 概率与龙卷风排序（`--samples/--seed/--*-cv` 可调，`--json` 或重定向给机器读）。

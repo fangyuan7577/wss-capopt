@@ -10,6 +10,7 @@
     * 逐时能量流
     * 策略对比（规则 / MPC / 两阶段随机）
     * 容量扫描热力图
+    * 不确定性分析（蒙特卡洛 NPV 分布 + 灵敏度龙卷风）
     * 收益瀑布 / 弃电统计
 """
 from __future__ import annotations
@@ -166,16 +167,23 @@ def main() -> None:
     if st.button("运行容量扫描（风电×光伏）"):
         wind_grid = [0, 50, 100, 150, 200, 250, 300] if scan_fine else [0, 50, 100, 150, 200]
         pv_grid = [0, 40, 80, 120, 160, 200, 240] if scan_fine else [0, 40, 80, 120, 160]
-        with st.spinner(f"扫描中…（{len(wind_grid)}×{len(pv_grid)} 网格）"):
-            scan = capacity_scan(
-                wind_grid=wind_grid,
-                pv_grid=pv_grid,
-                battery_grid=[battery_mwh],
-                wind_unit_mw_series=result.dispatch.wind_mw / max(wind_mw, 1e-9),
-                pv_unit_mw_series=result.dispatch.pv_mw / max(pv_mw, 1e-9),
-                load_mw=result.dispatch.load_mw,
-                econ=econ,
-            )
+        n_total = len(wind_grid) * len(pv_grid)
+        prog = st.progress(0.0, text=f"扫描中…（{len(wind_grid)}×{len(pv_grid)} 网格）")
+
+        def _scan_cb(done, total, _pt):
+            prog.progress(min(done / total, 1.0), text=f"扫描中… {done}/{total}")
+
+        scan = capacity_scan(
+            wind_grid=wind_grid,
+            pv_grid=pv_grid,
+            battery_grid=[battery_mwh],
+            wind_unit_mw_series=result.dispatch.wind_mw / max(wind_mw, 1e-9),
+            pv_unit_mw_series=result.dispatch.pv_mw / max(pv_mw, 1e-9),
+            load_mw=result.dispatch.load_mw,
+            econ=econ,
+            progress_callback=_scan_cb,
+        )
+        prog.progress(1.0, text=f"扫描完成（{n_total} 个方案）")
         xs, ys, m = scan.to_matrix("wind_mw", "pv_mw", "npv")
         st.plotly_chart(charts.capacity_heatmap(xs, ys, m), width='stretch')
         best = scan.best_by("npv")
@@ -184,6 +192,52 @@ def main() -> None:
             f"储能 {best.battery_mwh:.0f} MWh → NPV {best.npv/1e4:,.0f} 万元，"
             f"LCOE {best.lcoe:.3f} 元/kWh"
         )
+
+    # ---- 不确定性分析（蒙特卡洛 + 灵敏度）----
+    st.subheader("不确定性分析（蒙特卡洛 + 灵敏度）")
+    st.caption(
+        "对**当前容量方案**做蒙特卡洛：风/光/荷/电价按正态乘子扰动，逐样本用与主流程相同的"
+        "调度/现金流重算 NPV/IRR，给出 P10/P50/P90 与 NPV>0 概率；并做单因素灵敏度龙卷风。"
+        "资源/负荷基于合成数据（演示口径）；样本数越大越平滑、越慢。"
+    )
+    mc_cols = st.columns(4)
+    mc_samples = mc_cols[0].number_input("样本数", min_value=20, max_value=1000, value=200, step=20, key="mc_n")
+    mc_price_cv = mc_cols[1].slider("电价 CV", 0.0, 0.30, 0.10, 0.01, key="mc_price_cv")
+    mc_wind_cv = mc_cols[2].slider("风速 CV", 0.0, 0.30, 0.08, 0.01, key="mc_wind_cv")
+    mc_load_cv = mc_cols[3].slider("负荷 CV", 0.0, 0.30, 0.05, 0.01, key="mc_load_cv")
+    if st.button("运行不确定性分析"):
+        from wss_capopt.uncertainty.mc_driver import analyze_capacity_case
+
+        with st.spinner(f"蒙特卡洛计算中（{mc_samples} 样本）…"):
+            ua = analyze_capacity_case(
+                wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh, battery_power_mw=battery_power,
+                config=RunConfig(economics=econ), mean_wind_speed=mean_wind,
+                annual_load_mwh=annual_load, n_samples=int(mc_samples),
+                wind_cv=float(mc_wind_cv), load_cv=float(mc_load_cv), price_cv=float(mc_price_cv),
+            )
+        st.session_state["_mc_result"] = ua
+
+    ua = st.session_state.get("_mc_result")
+    if ua is not None:
+        mc = ua.monte_carlo
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("NPV P50", f"{mc['npv']['p50']/1e4:,.0f} 万元")
+        m2.metric("NPV P10", f"{mc['npv']['p10']/1e4:,.0f} 万元")
+        m3.metric("NPV P90", f"{mc['npv']['p90']/1e4:,.0f} 万元")
+        m4.metric("NPV>0 概率", f"{mc['probability_positive_npv']*100:.1f} %")
+        st.caption(
+            f"基准 NPV {ua.case['base_npv']/1e4:,.0f} 万元；"
+            f"IRR P10/P50/P90 {mc['irr']['p10']*100:.2f}% / {mc['irr']['p50']*100:.2f}% / "
+            f"{mc['irr']['p90']*100:.2f}%；样本 {mc['n_samples']}、seed {mc['seed']}。"
+        )
+        dist_col, tornado_col = st.columns(2)
+        with dist_col:
+            st.plotly_chart(charts.npv_distribution(ua.npv_samples), width='stretch')
+        with tornado_col:
+            if ua.tornado:
+                st.plotly_chart(charts.tornado_chart(ua.tornado), width='stretch')
+            else:
+                st.info("灵敏度项不足（装配容量/电价均为 0 时无法扰动）。")
 
     # ---- SAM 对标（用户上传自己的 SAM 数据）----
     st.divider()

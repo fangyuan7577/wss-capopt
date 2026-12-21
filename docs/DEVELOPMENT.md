@@ -51,4 +51,4 @@ pytest -q --cov=wss_capopt --cov-report=term-missing
 
 - `optimization/milp.py`：可加入机组启停全时段建模（当前 `unit_commitment=True` 仅互斥充放/购售）。
 - `strategies/__init__.py`：两阶段随机的追索器若要换实现，需保持"不静默降级"（见 AGENTS 四.6）。
-- `uncertainty`：`cli mc` 已提供蒙特卡洛/龙卷风入口；后续可加看板区块。
+- `uncertainty`：`cli mc` 与看板「不确定性分析」区块已提供蒙特卡洛/龙卷风入口；后续可加二维相关性。
