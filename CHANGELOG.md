@@ -9,14 +9,6 @@
 
 ### 新增
 
-- **看板「不确定性分析」区块**：滑块调样本数与扰动幅度，一键对当前容量方案出
-  NPV P10/P50/P90、NPV>0 概率与 IRR 分位数，并画 NPV 分布直方图 + 灵敏度龙卷风。
-  与 `cli mc` 共用 `uncertainty/mc_driver.py`，口径一致。
-- **`viz.charts.npv_distribution()`**：蒙特卡洛 NPV 直方图。
-- **`capacity_scan(progress_callback=...)`**：扫描每个方案后回调 `(done, total, point)`，
-  供看板进度条与 CLI 进度提示复用（既有 `progress=True` 保留）。
-- **CLI `compare` / `scan` 进度提示**：交互终端在 `stderr` 显示逐策略/逐网格进度
-  （`\\r` 刷新）；非交互（管道/测试）静默，`stdout` 的 JSON 契约不变。
 - **CLI `mc` 子命令 + `uncertainty/mc_driver.py`**：把 `uncertainty` 里此前只有库函数的
   蒙特卡洛 / 灵敏度龙卷风接到具体容量算例上，`cli mc` 直接输出 NPV/IRR 的 P10/P50/P90、
   NPV>0 概率与龙卷风排序（`--samples/--seed/--*-cv` 可调，`--json` 或重定向给机器读）。
@@ -24,6 +16,14 @@
     **逐样本走 `pipeline.run_with_series` 重算**，与主流程同一套调度/现金流，不另立公式。
   - 基准 NPV 与 `run_scenario` 完全一致（`test_base_npv_matches_run_scenario` 守护）。
   - 只对「固定容量 + 规则策略」做不确定性分析；资源/负荷为 `run_scenario` 的合成数据（演示口径）。
+- **看板「不确定性分析」区块**：滑块调样本数与扰动幅度，一键对当前容量方案出
+  NPV P10/P50/P90、NPV>0 概率与 IRR 分位数，并画 NPV 分布直方图 + 灵敏度龙卷风。
+  与 `cli mc` 共用 `uncertainty/mc_driver.py`，口径一致。
+- **`viz.charts.npv_distribution()`**：蒙特卡洛 NPV 直方图。
+- **CLI `compare` / `scan` 进度提示**：交互终端在 `stderr` 显示逐策略/逐网格进度
+  （`\\r` 刷新）；非交互（管道/测试）静默，`stdout` 的 JSON 契约不变。
+  - 支撑：`capacity_scan(progress_callback=...)` 每算完一个方案回调 `(done, total, point)`，
+    供看板进度条与 CLI 进度提示复用（既有 `progress=True` 保留）。
 - **同源数据对标**：用户可再上传与 SAM **同一套**的气象 / 负荷 CSV，平台据此重算我方出力，
   消除"合成气象 vs SAM 真实气象"的数据源差异，做到 apples-to-apples。
   - `data_sources/user_data.py`：`load_weather_csv` / `load_load_csv`，列名与单位自动识别
@@ -48,8 +48,13 @@
 - **SAM 对标比较引擎**：`validation/sam_compare.py::compare()` 由占位 NotImplementedError
   改为真实实现——校验 SAM/ours 输入参数一致后，按阈值（年发电量 3% / LCOE 5% / NPV·IRR 定性）
   逐指标判定并输出 Markdown。真机对标仍需 SAM 实际输出填入模板；引擎由 `test_sam_compare.py` 覆盖。
-- **CLI**：`compare` / `export` 增加 `--export-limit` / `--import-limit`；`compare` 增加
-  `--unit-commitment`；`export` 的 CSV 增加 `unserved_mwh` 列。
+- **CLI `compare` 子命令**：同一算例横向对比多种运行策略（`rule` / `mpc`），输出各策略的
+  年发电量、购电量、上网量、弃电量、净收益、自给率、弃电率（JSON）。
+- **CLI `export` 子命令**：跑一个容量方案并把 8760 行逐时调度结果导出为 CSV
+  （`hour,wind_mw,pv_mw,...`），便于落地分析。
+- **CLI 选项扩展**：`compare` / `export` 增加 `--export-limit` / `--import-limit`；
+  `compare` 增加 `--unit-commitment`；`export` 的 CSV 增加 `unserved_mwh` 列。
+- 测试：`tests/test_cli.py` 覆盖 `run` / `export` / `compare` / `mc` 与新加的策略校验。
 
 ### 变更
 
@@ -61,29 +66,31 @@
   （`test_dispatch_factory.py` 守护）。顺带把 `cli.build_parser` 的重复参数声明收敛为
   `_add_site_params` 帮助函数、删除 `solve_joint_capacity_milp` 中从未使用也无调用方的
   `initial_soc_frac` 形参；`cli.py` 减少约 80 行，总语句数下降、重复块 38→34。
+- **删除全仓零引用的死函数（不改行为）**：`models/wind.py::pressure_from_altitude`
+  （连带移除随之无用的 `from pathlib import Path`）、`models/wind.py::TablePowerCurve.from_csv`、
+  `models/pv.py::pv_annual_energy`。刻意保留 `weibull_cdf`（Weibull API 家族）、
+  `load_from_csv` / `peak_demand_charge` / `farm_wind_speeds`（README 明列的独立工具）、
+  `battery_life_degradation`（`docs/FORMULAS.md` 追溯表收录，待补）。
+- **固定 ruff 规则集**（`pyproject.toml` 的 `[tool.ruff.lint] select = ["E4","E7","E9","F","I"]`）。
+  此前不声明 `select`，不同 ruff 版本默认规则集会漂移，CI 的 lint 步骤时红时绿；
+  现锁定经典集合，保证可复现。
+- **CI 质量门禁收口**：
+  - lint 步骤去掉 `|| true`（此前 ruff 报错也静默通过，形同虚设），改为真实拦截；
+  - 测试步骤加 `--cov-fail-under=75`（当前覆盖率 80%），防止覆盖率无声下滑。
+- 清理一批 ruff 报出的问题：未使用导入 / 导入排序（`I001`、`F401`）、
+  未使用局部变量（`F841`）、歧义变量名（`E741`，如 `l` → `ld`/`lo`）。
+  均为等价重构，不改变任何计算结果。
 
 ### 修复
 
 - 修正 `docs/sam/inputs_template.csv`、`outputs_template.csv` 中 `notes` 列的 GBK 乱码（改为正确 UTF-8 中文）。
 - 自洽校验能量守恒式纳入失负荷：gen+购电+放电+**失负荷** = 负荷+充电+上网+弃电（无受电限制时失负荷=0，结论不变）。
-
-### 之前（同批）
-
-- **CLI 子命令 `compare`**：同一算例横向对比多种运行策略（`rule` / `mpc`），输出各策略的
-  年发电量、购电量、上网量、弃电量、净收益、自给率、弃电率（JSON）。
-- **CLI 子命令 `export`**：跑一个容量方案并把 8760 行逐时调度结果导出为 CSV
-  （`hour,wind_mw,pv_mw,...`），便于落地分析。
-- `tests/test_cli.py`：覆盖 `run` / `export` / `compare` 与新加的策略校验。
-
-### 修复
-
 - **MPC 求解器不可用时的降级现在可见**（此前静默）。`strategies.MPCStrategy` 在
   `from ..optimization.milp import solve_dispatch_milp` 失败时原先直接退规则、**不发任何提示**，
   现改为发 `RuntimeWarning` 说明"已整体降级为规则策略"；单窗口求解失败已有计数警告保持。
 - **MILP 求解非最优不再静默返回解**。`optimization.milp.solve_dispatch_milp` 现校验
   `termination_condition`，非 `optimal`/`locallyOptimal` 时抛 `RuntimeError`（此前会把
   空解/非最优解当结果返回，MPC 侧也因此无法区分"降级"与"正常"）。
-
 - **PyPSA 交叉校验在中文用户名机器上静默失败（"坑 3"升级版）**。
   `validation/benchmark.py::ensure_ascii_tempdir()` 原先只检查 `tempfile.gettempdir()`
   返回的**短路径**（如 `C:\Users\ADMIN~1\...`，纯 ASCII）就判定"路径安全"直接返回；
@@ -92,20 +99,8 @@
   `test_pypsa_crosscheck_objective` / `test_full_validation_report_passes` 失败。
   现改为**同时检查短路径与 `realpath` 长路径**，任一含非 ASCII 即切换到 ASCII 临时目录；
   候选目录也做同样校验。修复后默认环境（不手动设 `TMP`/`TEMP`）测试全绿。
-- `tests/conftest.py` 新增会话级 `autouse` fixture 兜底调用 `ensure_ascii_tempdir()`，
-  即使某处忘记调用也不会在中文用户名/CI 上复现该缺陷。
-
-### 变更
-
-- **固定 ruff 规则集**（`pyproject.toml` 的 `[tool.ruff.lint] select = ["E4","E7","E9","F","I"]`）。
-  此前不声明 `select`，不同 ruff 版本默认规则集会漂移，CI 的 lint 步骤时红时绿；
-  现锁定经典集合，保证可复现。
-- **CI 质量门禁收口**：
-  - lint 步骤去掉 `|| true`（此前 ruff 报错也静默通过，形同虚设），改为真实拦截；
-  - 测试步骤加 `--cov-fail-under=75`（当前覆盖率约 78%），防止覆盖率无声下滑。
-- 清理一批 ruff 报出的问题：未使用导入 / 导入排序（`I001`、`F401`）、
-  未使用局部变量（`F841`）、歧义变量名（`E741`，如 `l` → `ld`/`lo`）。
-  均为等价重构，不改变任何计算结果；测试用例数保持 113（112 passed + 1 skipped）。
+  - `tests/conftest.py` 新增会话级 `autouse` fixture 兜底调用 `ensure_ascii_tempdir()`，
+    即使某处忘记调用也不会在中文用户名/CI 上复现该缺陷。
 
 ---
 
