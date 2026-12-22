@@ -7,7 +7,16 @@
 
 ## [Unreleased]
 
-（暂无。）
+### 变更
+
+- **全量中文注释（纯注释，无语义变化）**：为 `src/wss_capopt` 下全部模块、`examples/` 三个示例、
+  `scripts/fetch_opsd_load.py`、`scripts/sync_package_data.py` 及 `tests/test_pv.py`、`tests/test_wind.py`
+  补充中文行内注释，说明关键变量、公式实现、分支与约束的物理/经济含义与单位口径。
+  经 AST 对比确认未改动任何函数签名、公式、常数或对外数据结构（`DispatchResult` /
+  `CapacityPoint` / `CashFlowResult` 字段不变）。
+- 顺带修正 `examples/03_strategy_comparison.py` 一处 f-string 无占位符（ruff `F541`，等价改写）。
+- 验证：`pytest` 162 passed + 1 skipped、`ruff check src tests examples scripts` 全绿、
+  `self_check` 6 项全绿。
 
 ## [1.0.1] - 2026-12
 
