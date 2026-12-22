@@ -20,17 +20,18 @@ import numpy as np
 def _residential_shape() -> np.ndarray:
     """居民：早晚双峰。"""
     h = np.arange(24)
-    base = 0.6
-    morning = np.exp(-((h - 8) ** 2) / (2 * 2.0 ** 2)) * 0.8
-    evening = np.exp(-((h - 19) ** 2) / (2 * 2.5 ** 2)) * 1.0
+    base = 0.6                                              # 基础负荷
+    morning = np.exp(-((h - 8) ** 2) / (2 * 2.0 ** 2)) * 0.8   # 早高峰（约 8 点，σ=2h）
+    evening = np.exp(-((h - 19) ** 2) / (2 * 2.5 ** 2)) * 1.0  # 晚高峰（约 19 点，σ=2.5h）
     shape = base + morning + evening
+    # 归一化到日均值 1
     return shape / shape.mean()
 
 
 def _industrial_shape() -> np.ndarray:
     """工业：白天平顶，夜间低谷。"""
     h = np.arange(24)
-    shape = np.where((h >= 8) & (h < 18), 1.35, 0.55)
+    shape = np.where((h >= 8) & (h < 18), 1.35, 0.55)   # 8~18 点为白天生产高峰
     # 平滑边界
     shape = np.convolve(shape, np.array([0.2, 0.6, 0.2]), mode="same")
     return shape / shape.mean()
@@ -39,6 +40,7 @@ def _industrial_shape() -> np.ndarray:
 def _commercial_shape() -> np.ndarray:
     """商业：白天高峰，夜间极低。"""
     h = np.arange(24)
+    # 基础值 + 午后高峰（约 14 点，σ=4h）
     shape = 0.35 + 1.0 * np.exp(-((h - 14) ** 2) / (2 * 4.0 ** 2))
     return shape / shape.mean()
 
@@ -104,32 +106,32 @@ def generate_load_series(
     if spec.load_type not in LOAD_TEMPLATES:
         raise ValueError(f"未知负荷类型: {spec.load_type}，可选 {list(LOAD_TEMPLATES)}")
 
-    day_shape = LOAD_TEMPLATES[spec.load_type]()
+    day_shape = LOAD_TEMPLATES[spec.load_type]()   # 归一化日形状（24 点）
     hours = np.arange(n_hours)
-    hour_of_day = hours % 24
-    day_index = hours // 24
+    hour_of_day = hours % 24                        # 一天中的小时
+    day_index = hours // 24                          # 第几天
 
-    values = day_shape[hour_of_day].astype(float)
+    values = day_shape[hour_of_day].astype(float)    # 铺满整个时序
 
     # 周末 / 节假日缩放
-    weekday = (start_weekday + day_index) % 7
-    weekend_mask = weekday >= 5
-    values[weekend_mask] *= spec.weekend_scale
+    weekday = (start_weekday + day_index) % 7     # 0=周一
+    weekend_mask = weekday >= 5                   # 周六、周日
+    values[weekend_mask] *= spec.weekend_scale    # 周末负荷下调
 
     if spec.holidays:
-        holiday_set = set(spec.holidays)
+        holiday_set = set(spec.holidays)          # 节假日序号（1-366）
         for d in range(int(day_index.max()) + 1):
-            if (d + 1) in holiday_set:
+            if (d + 1) in holiday_set:            # day_index 从 0 起，序号从 1 起
                 values[day_index == d] *= spec.holiday_scale
 
     # 噪声
-    values *= 1.0 + rng.normal(0.0, noise, size=n_hours)
+    values *= 1.0 + rng.normal(0.0, noise, size=n_hours)   # 叠加相对噪声
 
     # 缩放到目标
     if spec.peak_load_mw is not None:
-        scale = spec.peak_load_mw / values.max()
+        scale = spec.peak_load_mw / values.max()             # 按峰值缩放
     else:
-        scale = spec.annual_energy_mwh / values.sum()
+        scale = spec.annual_energy_mwh / values.sum()        # 按年电量缩放
     return LoadSeries(values * scale)
 
 
@@ -142,9 +144,11 @@ def load_from_csv(path: str | Path, column: str = "load_mw") -> LoadSeries:
 
     df = pd.read_csv(path)
     if "timestamp" in df.columns:
+        # 建议按时间排序，保证时序连续
         df = df.sort_values("timestamp")
     if column not in df.columns:
         raise ValueError(f"CSV 中找不到列 '{column}'，现有列：{list(df.columns)}")
+    # 直接取目标列转为 numpy 数组（单位假定为 MW，见单位契约）
     return LoadSeries(df[column].to_numpy(dtype=float))
 
 
@@ -164,11 +168,12 @@ class TOUTariff:
     def price_series(self, n_hours: int, month_of_hour: np.ndarray | None = None) -> np.ndarray:
         hours = np.arange(n_hours)
         hour_of_day = hours % 24
-        prices = np.full(n_hours, self.flat_price, dtype=float)
-        in_peak_hour = np.isin(hour_of_day, list(self.peak_hours))
+        prices = np.full(n_hours, self.flat_price, dtype=float)   # 默认平段电价
+        in_peak_hour = np.isin(hour_of_day, list(self.peak_hours))  # 是否处于峰时段
         if month_of_hour is None:
-            prices[in_peak_hour] = self.peak_price
+            prices[in_peak_hour] = self.peak_price                 # 未给月份：峰时直接取峰价
         else:
+            # 给了月份：仅峰月份且峰时段才取峰价
             peak = in_peak_hour & np.isin(month_of_hour, list(self.peak_months))
             prices[peak] = self.peak_price
         return prices

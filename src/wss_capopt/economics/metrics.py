@@ -29,38 +29,42 @@ class CashFlowResult:
 
 def _npv(cashflows: np.ndarray, rate: float) -> float:
     """NPV，cashflows[0] 为 year0（负=投资）。"""
-    t = np.arange(len(cashflows))
+    t = np.arange(len(cashflows))                       # 年序号 0..n
+    # 逐期折现后求和
     return float(np.sum(cashflows / (1.0 + rate) ** t))
 
 
 def irr(cashflows: np.ndarray, lo: float = -0.99, hi: float = 5.0, tol: float = 1e-8) -> float:
     """二分法求 IRR。若全为同号（无解）返回 nan。"""
     cashflows = np.asarray(cashflows, dtype=float)
+    # 现金流全为同号时 IRR 无经济意义，直接返回 nan
     if np.all(cashflows >= 0) or np.all(cashflows <= 0):
         return float("nan")
-    f_lo, f_hi = _npv(cashflows, lo), _npv(cashflows, hi)
+    f_lo, f_hi = _npv(cashflows, lo), _npv(cashflows, hi)   # 搜索区间两端的 NPV
     if f_lo * f_hi > 0:
         # 端点无符号变化，退化搜索
         return float("nan")
+    # 二分迭代，直到 NPV 足够接近 0
     for _ in range(200):
-        mid = 0.5 * (lo + hi)
-        f_mid = _npv(cashflows, mid)
+        mid = 0.5 * (lo + hi)                          # 区间中点
+        f_mid = _npv(cashflows, mid)                   # 中点处 NPV
         if abs(f_mid) < tol:
-            return mid
+            return mid                                 # 已足够接近零
         if f_lo * f_mid < 0:
-            hi, f_hi = mid, f_mid
+            hi, f_hi = mid, f_mid                      # 根在左半区间
         else:
-            lo, f_lo = mid, f_mid
+            lo, f_lo = mid, f_mid                      # 根在右半区间
     return 0.5 * (lo + hi)
 
 
 def payback_period(cashflows: np.ndarray) -> float:
     """静态回收期（年，含首年投资）：累计现金流转正的年数（线性插值）。"""
     cf = np.asarray(cashflows, dtype=float)
-    cumulative = np.cumsum(cf)
+    cumulative = np.cumsum(cf)                         # 累计净现金流
     if cumulative[-1] < 0:
-        return float("inf")
+        return float("inf")                            # 期内未回本
     for i in range(1, len(cumulative)):
+        # 找到累计值由负转正的年份，线性插值得到小数年
         if cumulative[i] >= 0 and cumulative[i - 1] < 0:
             frac = -cumulative[i - 1] / (cumulative[i] - cumulative[i - 1])
             return (i - 1) + frac
@@ -70,11 +74,12 @@ def payback_period(cashflows: np.ndarray) -> float:
 def discounted_payback_period(cashflows: np.ndarray, rate: float) -> float:
     cf = np.asarray(cashflows, dtype=float)
     t = np.arange(len(cf))
-    discounted = cf / (1.0 + rate) ** t
-    cumulative = np.cumsum(discounted)
+    discounted = cf / (1.0 + rate) ** t                # 各期折现现金流
+    cumulative = np.cumsum(discounted)                 # 累计折现现金流
     if cumulative[-1] < 0:
         return float("inf")
     for i in range(1, len(cumulative)):
+        # 累计折现值由负转正的年份，线性插值
         if cumulative[i] >= 0 and cumulative[i - 1] < 0:
             frac = -cumulative[i - 1] / (cumulative[i] - cumulative[i - 1])
             return (i - 1) + frac
@@ -102,12 +107,12 @@ def lcoe(
     years = np.arange(1, life_years + 1)          # t = 1..n，与现金流口径一致
     opex = np.broadcast_to(np.asarray(annual_opex, dtype=float), (life_years,)).copy()
     energy = np.broadcast_to(np.asarray(annual_energy_mwh, dtype=float), (life_years,)).copy()
-    disc = (1.0 + discount_rate) ** years
+    disc = (1.0 + discount_rate) ** years          # 各年折现因子
 
-    discounted_cost = capex + np.sum(opex / disc)
+    discounted_cost = capex + np.sum(opex / disc)   # 投资不折现 + 运维折现求和
     discounted_energy = np.sum(energy * 1e3 / disc)  # MWh -> kWh
     if discounted_energy <= 0:
-        return float("inf")
+        return float("inf")                         # 无发电量，LCOE 无定义
     return float(discounted_cost / discounted_energy)
 
 
@@ -123,7 +128,8 @@ def compute_cashflow(
     """组装现金流并计算 NPV / IRR / 回收期 / LCOE。"""
     yearly_revenue = np.asarray(yearly_revenue, dtype=float)
     yearly_opex = np.asarray(yearly_opex, dtype=float)
-    net_years = yearly_revenue - yearly_opex
+    net_years = yearly_revenue - yearly_opex        # 运营年净现金流
+    # 第 0 年为负投资，其后为运营净现金流
     cashflows = np.concatenate(([-capex], net_years))
 
     return CashFlowResult(

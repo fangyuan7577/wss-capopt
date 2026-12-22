@@ -17,7 +17,7 @@ import numpy as np
 class Scenario:
     """随机规划中的单个场景（概率 + 时序）。"""
 
-    weight: float
-    wind_mw: np.ndarray
-    pv_mw: np.ndarray
-    load_mw: np.ndarray
+    weight: float          # 场景概率权重
+    wind_mw: np.ndarray    # 该场景风电逐时出力（MW）
+    pv_mw: np.ndarray      # 该场景光伏逐时出力（MW）
+    load_mw: np.ndarray    # 该场景逐时负荷（MW）

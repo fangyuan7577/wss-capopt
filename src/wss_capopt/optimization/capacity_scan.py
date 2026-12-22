@@ -43,16 +43,18 @@ class ScanResult:
     def best_by(self, key: str = "npv") -> CapacityPoint:
         if not self.points:
             raise ValueError("扫描结果为空")
+        # 按给定字段取最大值的方案（默认按 NPV）
         return max(self.points, key=lambda p: getattr(p, key))
 
     def to_matrix(self, x_key: str = "wind_mw", y_key: str = "pv_mw", value: str = "npv"):
         """把扫描结果整理成热力图矩阵（x × y 的 value）。"""
-        xs = sorted({getattr(p, x_key) for p in self.points})
-        ys = sorted({getattr(p, y_key) for p in self.points})
-        m = np.full((len(ys), len(xs)), np.nan)
-        xi = {v: i for i, v in enumerate(xs)}
-        yi = {v: i for i, v in enumerate(ys)}
+        xs = sorted({getattr(p, x_key) for p in self.points})   # 横轴取值（去重排序）
+        ys = sorted({getattr(p, y_key) for p in self.points})   # 纵轴取值（去重排序）
+        m = np.full((len(ys), len(xs)), np.nan)                 # 初始化为 NaN 的矩阵
+        xi = {v: i for i, v in enumerate(xs)}                   # 值 -> 列索引
+        yi = {v: i for i, v in enumerate(ys)}                   # 值 -> 行索引
         for p in self.points:
+            # 把每个方案的结果填到对应单元格
             m[yi[getattr(p, y_key)], xi[getattr(p, x_key)]] = getattr(p, value)
         return xs, ys, m
 
@@ -79,12 +81,15 @@ def evaluate_capacity_point(
         econ = EconomicParams()
     if battery_spec is None:
         battery_spec = BatterySpec()
+    # 单位容量出力曲线 × 装机容量 = 实际逐时出力
     wind = wind_unit_mw_series * wind_mw
     pv = pv_unit_mw_series * pv_mw
 
+    # 电价：显式值优先，否则用经济参数中的默认值
     pi = econ.price_import if price_import is None else price_import
     pe = econ.price_export if price_export is None else price_export
 
+    # 规则调度仿真（得到逐时运行与经济量）
     res = simulate_rule_dispatch(
         wind_mw=wind,
         pv_mw=pv,
@@ -98,23 +103,26 @@ def evaluate_capacity_point(
         import_limit_mw=import_limit_mw,
     )
 
+    # 初始投资：风电/光伏按 MW 计，储能按能量 + 功率两部分计
     capex = (
         wind_mw * econ.capex_wind_per_mw
         + pv_mw * econ.capex_pv_per_mw
         + battery_mwh * econ.capex_storage_per_mwh
         + battery_power_mw * econ.capex_storage_per_mw
     )
-    yearly_net = dispatch_revenue(res, pi, pe)
+    yearly_net = dispatch_revenue(res, pi, pe)   # 年净收益（上网售电 - 购电）
     # 环境收益（默认不算；include_environmental=True 时按上网电量追加）
     if include_environmental:
         export_mwh = float(res.grid_export_mwh.sum())
+        # 单位上网电量的碳收益 + 绿证收益（元/MWh）
         env_per_mwh = (
             econ.carbon_factor_kg_per_kwh * econ.carbon_price_per_ton
             + econ.green_cert_price_per_mwh
         )
         yearly_net += env_per_mwh * export_mwh
-    opex = capex * econ.opex_fraction
+    opex = capex * econ.opex_fraction            # 年运维（按初始投资比例）
     life = econ.project_life_years
+    # 构造逐年收益/运维数组（这里假设每年相同）
     yearly_revenue = np.full(life, yearly_net)
     yearly_opex = np.full(life, opex)
     # 发电量逐年衰减（风/光 0.5%，储能 2%）——简化用整体衰减
@@ -167,13 +175,13 @@ def capacity_scan(
     if econ is None:
         econ = EconomicParams()
     result = ScanResult()
-    combos = list(product(wind_grid, pv_grid, battery_grid))
+    combos = list(product(wind_grid, pv_grid, battery_grid))   # 三维网格的全部组合
     for i, (w, s, b) in enumerate(combos):
         pt = evaluate_capacity_point(
             wind_mw=w,
             pv_mw=s,
             battery_mwh=b,
-            battery_power_mw=b * battery_power_ratio,
+            battery_power_mw=b * battery_power_ratio,   # 储能功率按容量比例换算
             wind_unit_mw_series=wind_unit_mw_series,
             pv_unit_mw_series=pv_unit_mw_series,
             load_mw=load_mw,
@@ -186,8 +194,10 @@ def capacity_scan(
             import_limit_mw=import_limit_mw,
         )
         result.points.append(pt)
+        # 打印式进度（每 10 个点一次）
         if progress and (i + 1) % 10 == 0:
             print(f"  scanned {i + 1}/{len(combos)}")
+        # 回调式进度（供 CLI/看板进度条）
         if progress_callback is not None:
             progress_callback(i + 1, len(combos), pt)
     return result

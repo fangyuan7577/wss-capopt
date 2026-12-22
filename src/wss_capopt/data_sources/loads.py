@@ -47,11 +47,13 @@ def load_opsd_sample(country: str = "DE", *, scale_to_annual_mwh: float | None =
     import pandas as pd
 
     df = pd.read_csv(OPSD_SAMPLE)
-    col = _OPSD_COLUMNS[country]
+    col = _OPSD_COLUMNS[country]   # 按国家取对应列
+    # 非数值转 NaN，再补齐缺测
     values = pd.to_numeric(df[col], errors="coerce").to_numpy(dtype=float)
     values = _fill_nan(values)
     series = LoadSeries(values)
     if scale_to_annual_mwh is not None and series.annual_energy_mwh > 0:
+        # 按目标年电量线性缩放（保持真实形状）
         series = LoadSeries(values * (scale_to_annual_mwh / series.annual_energy_mwh))
     return series
 
@@ -64,6 +66,7 @@ def load_csv(path: str | Path, column: str = "load_mw") -> LoadSeries:
     if column not in df.columns:
         raise ValueError(f"CSV 缺少列 {column}，现有列：{list(df.columns)}")
     if "timestamp" in df.columns or "utc_timestamp" in df.columns:
+        # 有时间列则按时间排序，保证时序连续
         tscol = "timestamp" if "timestamp" in df.columns else "utc_timestamp"
         df = df.sort_values(tscol)
     values = pd.to_numeric(df[column], errors="coerce").to_numpy(dtype=float)
@@ -74,6 +77,7 @@ def _fill_nan(values: np.ndarray) -> np.ndarray:
     if np.all(np.isnan(values)):
         raise ValueError("负荷序列全部为缺测值")
     if np.any(np.isnan(values)):
+        # 线性插值补齐缺测点
         idx = np.arange(len(values))
         good = ~np.isnan(values)
         values = np.interp(idx, idx[good], values[good])
@@ -87,6 +91,6 @@ def resample_to_hours(series: LoadSeries, n_hours: int) -> LoadSeries:
     """
     v = series.values_mw
     if len(v) >= n_hours:
-        return LoadSeries(v[:n_hours])
-    reps = int(np.ceil(n_hours / len(v)))
+        return LoadSeries(v[:n_hours])       # 原序列更长：截取前 n 小时
+    reps = int(np.ceil(n_hours / len(v)))    # 原序列更短：循环拼接
     return LoadSeries(np.tile(v, reps)[:n_hours])

@@ -77,13 +77,15 @@ def check_energy_conservation(result: DispatchResult, rel_tol: float = 1e-6) -> 
     gen = np.asarray(result.gen_total_mw, dtype=float)
     uns = getattr(result, "unserved_mwh", None)
     if uns is None or len(uns) != len(gen):
-        uns = np.zeros_like(gen)
+        uns = np.zeros_like(gen)   # 无失负荷数组时按 0 处理
+    # 供给侧 = 发电 + 购电 + 放电 + 失负荷
     lhs = gen + result.grid_import_mwh + result.battery_discharge_mw + uns
+    # 需求侧 = 负荷 + 充电 + 上网 + 弃电
     rhs = result.load_mw + result.battery_charge_mw + result.grid_export_mwh + result.curtail_mwh
     err = np.abs(lhs - rhs)
-    scale = max(float(np.max(np.abs(rhs))) if len(rhs) else 0.0, 1.0)
+    scale = max(float(np.max(np.abs(rhs))) if len(rhs) else 0.0, 1.0)   # 相对容差的基准量级
     max_err = float(err.max()) if err.size else 0.0
-    tol = rel_tol * scale
+    tol = rel_tol * scale   # 绝对容差
     return CheckItem(
         name="能量守恒（逐时）",
         passed=bool(max_err <= tol),
@@ -106,6 +108,7 @@ def check_soc_bounds(
     spec = spec or BatterySpec()
     soc = np.asarray(result.soc, dtype=float)
     if battery_capacity_mwh <= 0:
+        # 无储能：SOC 应恒为 0
         max_err = float(np.max(np.abs(soc))) if soc.size else 0.0
         return CheckItem(
             name="SOC 边界（无储能应为 0）",
@@ -114,6 +117,7 @@ def check_soc_bounds(
             max_error=max_err,
             tolerance=tol,
         )
+    # 分别测量低于下限与高于上限的越界量
     below = np.clip(spec.soc_min - soc, 0.0, None)
     above = np.clip(soc - spec.soc_max, 0.0, None)
     max_err = float(max(below.max() if below.size else 0.0, above.max() if above.size else 0.0))
@@ -135,13 +139,14 @@ def check_curtailment_consistency(result: DispatchResult, rel_tol: float = 1e-9)
     annual_gen = float(np.sum(result.gen_total_mw))
     annual_cur = float(np.sum(result.curtail_mwh))
     rate_field = float(result.curtailment_rate)
-    rate_calc = annual_cur / annual_gen if annual_gen > 0 else 0.0
+    rate_calc = annual_cur / annual_gen if annual_gen > 0 else 0.0   # 重算弃电率
     rate_err = abs(rate_field - rate_calc)
 
     # 弃电量闭合：弃电 == 发电 - 直供 - 充电 - 上网
     # 其中 直供 = min(gen, load) 由规则调度保证；这里用 to_load 反推更严格：
     #   gen = to_load_direct + charge + export + curtail，而 to_load = 直供 + 放电
-    direct = np.asarray(result.to_load_mwh) - result.battery_discharge_mw
+    direct = np.asarray(result.to_load_mwh) - result.battery_discharge_mw   # 反推新能源直供量
+    # 由能量平衡反推弃电量
     implied = (
         result.gen_total_mw - direct - result.battery_charge_mw
         - result.grid_export_mwh
@@ -183,6 +188,7 @@ def check_lcoe_npv_irr_consistency(
     """
     L = lcoe(capex, yearly_opex, annual_energy_mwh, discount_rate, life_years)
     energy = np.broadcast_to(np.asarray(annual_energy_mwh, dtype=float), (life_years,)).copy()
+    # 假设电价恰好等于 LCOE
     revenue = L * energy * 1e3  # 元/kWh × MWh × 1000 = 元
     cf = compute_cashflow(
         capex=capex,
@@ -192,7 +198,7 @@ def check_lcoe_npv_irr_consistency(
         discount_rate=discount_rate,
         life_years=life_years,
     )
-    npv_err = abs(cf.npv) / max(capex, 1.0)
+    npv_err = abs(cf.npv) / max(capex, 1.0)   # 相对投资归一化
     irr_err = abs(cf.irr - discount_rate) if np.isfinite(cf.irr) else float("inf")
     passed = bool(npv_err <= tol and irr_err <= tol)
     return CheckItem(
@@ -224,6 +230,7 @@ def fixed_capacity_rule_baseline() -> tuple[bool, str]:
     wind = np.array([5.0, 5.0, 0.0, 0.0])
     pv = np.zeros(4)
     load = np.array([2.0, 2.0, 2.0, 2.0])
+    # 固定算例：上网限额 1 MW，无储能
     res = simulate_rule_dispatch(
         wind_mw=wind, pv_mw=pv, load_mw=load,
         battery_capacity_mwh=0.0, battery_power_mw=0.0,
@@ -233,8 +240,9 @@ def fixed_capacity_rule_baseline() -> tuple[bool, str]:
     exp_curtail = float(res.curtail_mwh.sum())
     exp_import = float(res.grid_import_mwh.sum())
     exp_gen = float(res.gen_total_mw.sum())
-    exp_rev = dispatch_revenue(res, 0.65, 0.35)
+    exp_rev = dispatch_revenue(res, 0.65, 0.35)   # 收益 = 上网收入 - 购电成本
 
+    # 与手算期望值逐项对比
     checks = {
         "发电": (exp_gen, 10.0),
         "上网": (exp_export, 2.0),
@@ -261,6 +269,7 @@ def fixed_capacity_battery_baseline() -> tuple[bool, str]:
     from ..dispatch.rules import simulate_rule_dispatch
 
     spec = BatterySpec(round_trip_efficiency=1.0, soc_min=0.1, soc_max=0.9, initial_soc=0.5)
+    # 含储能算例：往返效率取 1 便于手算
     res = simulate_rule_dispatch(
         wind_mw=np.array([3.0, 3.0, 0.0, 0.0]),
         pv_mw=np.zeros(4),
@@ -309,15 +318,18 @@ def run_self_checks(
     第 4 项是纯经济口径校验，与调度无关。
     """
     report = SelfCheckReport()
+    # 1~3：调度物理自洽
     report.items.append(check_energy_conservation(dispatch))
     report.items.append(check_soc_bounds(dispatch, battery_capacity_mwh, battery_spec))
     report.items.append(check_curtailment_consistency(dispatch))
+    # 4：经济口径自洽
     report.items.append(
         check_lcoe_npv_irr_consistency(
             capex=capex, yearly_opex=yearly_opex, annual_energy_mwh=annual_energy_mwh,
             discount_rate=discount_rate, life_years=life_years,
         )
     )
+    # 5：两个固定容量手算基线
     ok1, d1 = fixed_capacity_rule_baseline()
     report.items.append(CheckItem("固定容量规则基线（无储能）", ok1, d1))
     ok2, d2 = fixed_capacity_battery_baseline()

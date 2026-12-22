@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "src"))   # 允许直接以脚本方式导入 wss_capopt
 
 from wss_capopt.config import EconomicParams, RunConfig  # noqa: E402
 from wss_capopt.optimization.capacity_scan import capacity_scan  # noqa: E402
@@ -54,6 +54,7 @@ def main() -> int:
     # 1) 容量扫描
     # ------------------------------------------------------------------ #
     print("=== 1. 容量扫描（风电 × 光伏，储能固定 100MWh）===")
+    # 候选网格：风电 × 光伏，储能固定 100 MWh
     wind_grid = [0, 50, 100, 150, 200, 250]
     pv_grid = [0, 50, 100, 150, 200]
     scan = capacity_scan(
@@ -67,12 +68,14 @@ def main() -> int:
           f"弃电率 {best.curtailment_rate*100:.1f}%，自给率 {best.self_sufficiency*100:.1f}%")
 
     xs, ys, m = scan.to_matrix("wind_mw", "pv_mw", "npv")
+    # 画 NPV 热力图
     _plot_heatmap(xs, ys, m)
 
     # ------------------------------------------------------------------ #
     # 2) 联合优化 MILP
     # ------------------------------------------------------------------ #
     print("\n=== 2. 容量-运行联合优化（MILP，真 0-1 投资决策）===")
+    # 把全年压成 4 个代表日，降低 MILP 规模
     rep = build_representative_days(wind_unit, pv_unit, load, n_days=4, hours_per_day=24)
     try:
         opt = solve_joint_capacity_milp(
@@ -106,6 +109,7 @@ def _plot_heatmap(xs, ys, m) -> None:
         plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
         plt.rcParams["axes.unicode_minus"] = False
 
+        # 以万元为单位画热力图
         fig, ax = plt.subplots(figsize=(8, 5.5))
         im = ax.imshow(m / 1e4, origin="lower", aspect="auto", cmap="viridis")
         ax.set_xticks(range(len(xs)))
@@ -117,6 +121,7 @@ def _plot_heatmap(xs, ys, m) -> None:
         ax.set_title("容量扫描：NPV（万元），储能 100 MWh")
         for i in range(len(ys)):
             for j in range(len(xs)):
+                # 只在有效（非 NaN）单元格上标数值
                 if np.isfinite(m[i, j]):
                     ax.text(j, i, f"{m[i, j]/1e4:,.0f}", ha="center", va="center",
                             color="white", fontsize=8)

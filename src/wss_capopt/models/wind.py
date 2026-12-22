@@ -100,16 +100,20 @@ def generate_wind_speed_series(
     dev = raw - mean_speed                            # 零均值化
 
     # AR(1) 平滑，注入持续性
-    ar = np.zeros(n_hours)
-    ar[0] = dev[0]
+    ar = np.zeros(n_hours)                            # AR(1) 序列容器
+    ar[0] = dev[0]                                    # 首点直接取原始偏差
     for t in range(1, n_hours):
+        # 一阶自回归：上一时刻值按 autocorr 权重延续，叠加新扰动
         ar[t] = autocorr * ar[t - 1] + (1.0 - autocorr) * dev[t]
 
     # 季节调制（年周期）与日内调制（日周期）
     t = np.arange(n_hours)
+    # 季节因子：全年正弦波动（冬低夏高）
     seasonal = 1.0 + seasonal_amplitude * np.sin(2 * np.pi * t / 8760.0 - np.pi / 2)
+    # 日内因子：24 小时周期正弦波动
     diurnal = 1.0 + diurnal_amplitude * np.sin(2 * np.pi * (t % 24) / 24.0)
 
+    # 基准均值 × 季节/日内因子 + AR(1) 扰动，风速不得为负
     speed = (mean_speed * seasonal * diurnal) + ar
     return np.clip(speed, 0.0, None)
 
@@ -138,6 +142,7 @@ def wind_shear_log_law(
     z0 为地表粗糙度（m）；0.03 对应农田/开阔地。
     """
     v_ref = np.asarray(v_ref, dtype=float)
+    # 按对数律把参考高度风速外推到目标高度
     return v_ref * np.log(h_target / z0) / np.log(h_ref / z0)
 
 
@@ -164,11 +169,12 @@ class PowerCurve:
 
     def power(self, v: np.ndarray) -> np.ndarray:
         v = np.asarray(v, dtype=float)
-        p = np.zeros_like(v)
+        p = np.zeros_like(v)   # 默认在切入以下/切出以上出力为 0
         # 额定区
         p[(v >= self.rated_speed) & (v < self.cut_out_speed)] = self.rated_power_mw
         # 过渡区（三次曲线）
         m = (v >= self.cut_in_speed) & (v < self.rated_speed)
+        # 以风能立方关系在切入~额定风速间插值
         p[m] = self.rated_power_mw * (
             (v[m] ** 3 - self.cut_in_speed ** 3)
             / (self.rated_speed ** 3 - self.cut_in_speed ** 3)
@@ -183,6 +189,7 @@ class TablePowerCurve:
     def __init__(self, speeds: np.ndarray, powers: np.ndarray):
         self.speeds = np.asarray(speeds, dtype=float)
         self.powers = np.asarray(powers, dtype=float)
+        # 基本校验：两表等长、风速严格递增，否则无法插值
         if self.speeds.shape != self.powers.shape:
             raise ValueError("speeds 与 powers 长度必须一致")
         if np.any(np.diff(self.speeds) <= 0):
@@ -190,6 +197,7 @@ class TablePowerCurve:
 
     def power(self, v: np.ndarray) -> np.ndarray:
         v = np.asarray(v, dtype=float)
+        # 线性插值；超出表格范围（低于切入/高于切出）取 0
         p = np.interp(v, self.speeds, self.powers, left=0.0, right=0.0)
         return p
 
@@ -254,15 +262,17 @@ def farm_wind_speeds(
     """
     n = len(layout)
     free_stream = np.asarray(free_stream, dtype=float)
-    result = np.tile(free_stream, (n, 1))
+    result = np.tile(free_stream, (n, 1))   # 先假设各机组均为自由流风速
     theta = np.radians(wind_dir_deg)
     wx, wy = np.cos(theta), np.sin(theta)  # 风向单位向量
 
+    # 逐台机组累加其上游机组的尾流亏损
     for i, ti in enumerate(layout):
-        deficit = np.zeros_like(free_stream)
+        deficit = np.zeros_like(free_stream)   # 该机组累计速度亏损
         for j, tj in enumerate(layout):
             if i == j:
                 continue
+            # 把两机组位置差投影到顺风/横风两个方向
             dx = (tj.x - ti.x) * wx + (tj.y - ti.y) * wy
             dy = -(tj.x - ti.x) * wy + (tj.y - ti.y) * wx
             if dx <= 0:
@@ -271,7 +281,9 @@ def farm_wind_speeds(
                 d = wake_deficit_gaussian(dx, abs(dy), rotor_diameter, thrust_coeff, wake_decay)
             else:
                 d = wake_deficit_jensen(dx, rotor_diameter, thrust_coeff, wake_decay)
+            # 多个尾流按 (1-Π(1-deficit)) 方式叠加
             deficit = 1.0 - (1.0 - deficit) * (1.0 - d)
+        # 有效风速 = 自由流 × (1 - 总亏损)
         result[i] = free_stream * (1.0 - deficit)
     return result
 
@@ -294,10 +306,12 @@ def wind_power_output(
     物理约束：密度修正后出力不得超过程序额定功率，否则钳到额定。
     真实机组在额定风速以上由变桨/发电机限功率，功率不随空气密度继续上升。
     """
-    p = power_curve.power(wind_speed_at_hub) * n_turbines
-    rated_total = _curve_rated_power(power_curve) * n_turbines
+    p = power_curve.power(wind_speed_at_hub) * n_turbines   # 单机曲线 × 机数
+    rated_total = _curve_rated_power(power_curve) * n_turbines  # 全场额定功率
     if density_correction:
+        # 按实际/标准空气密度比例修正出力
         p = p * (np.asarray(air_density, dtype=float) / AIR_DENSITY_STANDARD)
+    # 钳到 [0, 额定]：密度修正后不得超额定
     return np.clip(p, 0.0, rated_total)
 
 

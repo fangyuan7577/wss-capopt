@@ -24,17 +24,19 @@ WANT = [
 
 
 def main(year: str = "2019") -> int:
+    # 项目根目录（本脚本在 scripts/ 下，上跳两级）
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     out = os.path.join(here, "data", "loads", f"opsd_{year}_DE_FR.csv")
     os.makedirs(os.path.dirname(out), exist_ok=True)
 
     print(f"下载 OPSD（流式解析，仅取 {year} 年 DE/FR 负荷）...")
+    # 流式读取远端 CSV，避免把 130MB 全读进内存
     req = urllib.request.Request(URL, headers={"User-Agent": "wss-capopt"})
     resp = urllib.request.urlopen(req, timeout=300)
     text = io.TextIOWrapper(resp, encoding="utf-8", newline="")
     reader = csv.reader(text)
     header = next(reader)
-    idx = {c: i for i, c in enumerate(header)}
+    idx = {c: i for i, c in enumerate(header)}   # 列名 -> 列号
     missing = [w for w in WANT if w not in idx]
     if missing:
         print(f"数据集缺少列：{missing}")
@@ -43,12 +45,14 @@ def main(year: str = "2019") -> int:
 
     rows = []
     for row in reader:
+        # 只保留目标年份、UTC 时间戳结尾为 Z 的行
         ts = row[cols[0]]
         if ts.startswith(f"{year}-") and ts.endswith("Z"):
             rows.append([row[c] for c in cols])
     resp.close()
 
     with io.open(out, "w", encoding="utf-8", newline="\n") as f:
+        # 输出列名统一成平台使用的 DE_load_mw / FR_load_mw
         f.write("utc_timestamp,DE_load_mw,FR_load_mw\n")
         for r in rows:
             f.write(",".join(r) + "\n")

@@ -60,7 +60,8 @@ class JointOptResult:
 def capital_recovery_factor(rate: float, years: int) -> float:
     """资本回收系数 CRF = r(1+r)^n / ((1+r)^n - 1)；r=0 时退化为 1/n。"""
     if rate <= 0:
-        return 1.0 / years
+        return 1.0 / years                  # 零折现率：简单均摊
+    # 标准年金现值系数的倒数
     f = (1.0 + rate) ** years
     return rate * f / (f - 1.0)
 
@@ -102,15 +103,18 @@ def build_representative_days(
         raise ValueError("序列长度必须是 hours_per_day 的整数倍")
 
     n_full_days = total_hours // hours_per_day
+    # 先按日重排成 (天, 小时) 矩阵
     W = wind_unit.reshape(n_full_days, hours_per_day)
     P = pv_unit.reshape(n_full_days, hours_per_day)
     L = load.reshape(n_full_days, hours_per_day)
 
     # 均分到 n_days 个连续段，段内取平均 => 代表日
     segments = np.array_split(np.arange(n_full_days), n_days)
+    # 每段内按小时列取平均，得到该代表日的 24 小时形状
     wind_d = np.array([W[seg].mean(axis=0) for seg in segments])
     pv_d = np.array([P[seg].mean(axis=0) for seg in segments])
     load_d = np.array([L[seg].mean(axis=0) for seg in segments])
+    # 各代表日代表的天数，归一化到全年 365 天
     weights = np.array([len(seg) for seg in segments], dtype=float)
     weights = weights / weights.sum() * 365.0
 
@@ -186,12 +190,12 @@ def solve_joint_capacity_milp(
     pe_arr = np.broadcast_to(np.asarray(pe, dtype=float), (D, H))
 
     # 年化系数
-    crf = capital_recovery_factor(econ.discount_rate, econ.project_life_years)
+    crf = capital_recovery_factor(econ.discount_rate, econ.project_life_years)  # 一次性投资摊成年成本
     capex_w = econ.capex_wind_per_mw
     capex_p = econ.capex_pv_per_mw
     capex_b = econ.capex_storage_per_mwh
     capex_bp = econ.capex_storage_per_mw
-    opex_frac = econ.opex_fraction
+    opex_frac = econ.opex_fraction          # 年运维占投资比例
 
     # 环境收益单价（元/MWh，仅对上网电量计）
     #   碳减排：carbon_factor kg/kWh × price 元/吨 => 元/kWh = factor/1000 × price
@@ -200,23 +204,25 @@ def solve_joint_capacity_milp(
     gc_per_mwh = econ.green_cert_price_per_mwh                                    # 元/MWh
     env_per_mwh = (carbon_per_mwh + gc_per_mwh) if include_environmental else 0.0
 
-    eta = np.sqrt(round_trip_efficiency)
+    eta = np.sqrt(round_trip_efficiency)    # 单向效率
 
     m = pyo.ConcreteModel()
-    m.D = pyo.RangeSet(0, D - 1)
-    m.H = pyo.RangeSet(0, H - 1)
-    m.KW = pyo.RangeSet(0, len(wind_levels) - 1)
-    m.KP = pyo.RangeSet(0, len(pv_levels) - 1)
-    m.KB = pyo.RangeSet(0, len(battery_levels) - 1)
+    m.D = pyo.RangeSet(0, D - 1)            # 代表日集合
+    m.H = pyo.RangeSet(0, H - 1)            # 每日时段集合
+    m.KW = pyo.RangeSet(0, len(wind_levels) - 1)     # 风电档位集合
+    m.KP = pyo.RangeSet(0, len(pv_levels) - 1)       # 光伏档位集合
+    m.KB = pyo.RangeSet(0, len(battery_levels) - 1)  # 储能档位集合
 
     # ---- 0-1 投资决策 ----
     m.yw = pyo.Var(m.KW, domain=pyo.Binary)
     m.yp = pyo.Var(m.KP, domain=pyo.Binary)
     m.yb = pyo.Var(m.KB, domain=pyo.Binary)
+    # 同一资源最多选一个档位（互斥选择）
     m.c_wind = pyo.Constraint(expr=sum(m.yw[k] for k in m.KW) <= 1)
     m.c_pv = pyo.Constraint(expr=sum(m.yp[k] for k in m.KP) <= 1)
     m.c_bat = pyo.Constraint(expr=sum(m.yb[k] for k in m.KB) <= 1)
 
+    # 容量 = Σ 档位值 × 0-1 选择（线性表达式，随决策变量变化）
     cap_wind = sum(wind_levels[k] * m.yw[k] for k in m.KW)     # MW，线性表达式
     cap_pv = sum(pv_levels[k] * m.yp[k] for k in m.KP)
     cap_bat = sum(battery_levels[k] * m.yb[k] for k in m.KB)   # MWh
@@ -244,8 +250,10 @@ def solve_joint_capacity_milp(
 
     # ---- 约束 ----
     def balance_rule(m, d, t):
+        # 该时段风光实际出力 = 单位出力 × 已选容量
         wind_gen = wind_unit_by_day[d, t] * cap_wind
         pv_gen = pv_unit_by_day[d, t] * cap_pv
+        # 功率平衡：供给（风光+购电+放电+失负荷）= 需求（负荷+充电+上网+弃电）
         if m.uns is not None:
             return (wind_gen + pv_gen + m.imp[d, t] + m.dis[d, t] + m.uns[d, t]
                     == load_by_day[d, t] + m.chg[d, t] + m.exp[d, t] + m.cur[d, t])
@@ -261,6 +269,7 @@ def solve_joint_capacity_milp(
 
     # SOC 演进 + 当日首尾一致（循环）
     def soc_rule(m, d, t):
+        # SOC 演进；t=0 时引用当日末时段，形成"日循环"（首尾 SOC 相等）
         if t == 0:
             prev = m.soc[d, H - 1]  # 当日末时段作为"前一时段"，保证日循环
         else:
@@ -276,6 +285,7 @@ def solve_joint_capacity_milp(
 
     # ---- 目标：年净收益 ----
     def obj_rule(m):
+        # 运行净收益（按代表日权重折到全年，电价元/kWh × 1e3 换元/MWh）
         operating = sum(
             day_weights[d] * (
                 pe_arr[d, t] * 1e3 * m.exp[d, t] - pi_arr[d, t] * 1e3 * m.imp[d, t]
@@ -283,6 +293,7 @@ def solve_joint_capacity_milp(
             for d in m.D for t in m.H
         )
         if m.uns is not None:
+            # 扣除失负荷惩罚
             operating -= unserved_penalty * sum(
                 day_weights[d] * m.uns[d, t] for d in m.D for t in m.H
             )
@@ -297,6 +308,7 @@ def solve_joint_capacity_milp(
             + capex_b * cap_bat
             + capex_bp * battery_power_ratio * cap_bat
         )
+        # 年净收益 = 运行净收益 + 环境收益 - 年运维 - 年化投资
         return operating + env - opex_frac * capex - crf * capex
 
     m.obj = pyo.Objective(rule=obj_rule, sense=pyo.maximize)
@@ -317,6 +329,7 @@ def solve_joint_capacity_milp(
 
     # ---- 提取 ----
     def sel(levels, setn, var):
+        # 在 0-1 选择变量中找出被选中的档位，返回其容量值
         for k in setn:
             if pyo.value(var[k]) and pyo.value(var[k]) > 0.5:
                 return float(levels[int(k)])
@@ -325,8 +338,9 @@ def solve_joint_capacity_milp(
     w_sel = sel(wind_levels, m.KW, m.yw)
     p_sel = sel(pv_levels, m.KP, m.yp)
     b_sel = sel(battery_levels, m.KB, m.yb)
-    b_power = battery_power_ratio * b_sel
+    b_power = battery_power_ratio * b_sel   # 储能功率 = 容量 × 比例
 
+    # 汇总投资、年运维与年化投资
     capex_total = (
         capex_w * w_sel + capex_p * p_sel + capex_b * b_sel + capex_bp * b_power
     )
@@ -342,8 +356,8 @@ def solve_joint_capacity_milp(
     total_rev = 0.0
     dispatch_by_day = []
     for d in range(D):
-        wgt = day_weights[d]
-        day_gen = wind_unit_by_day[d] * w_sel + pv_unit_by_day[d] * p_sel
+        wgt = day_weights[d]   # 该代表日代表的天数
+        day_gen = wind_unit_by_day[d] * w_sel + pv_unit_by_day[d] * p_sel   # 当日逐时发电
         day_cur = np.array([pyo.value(m.cur[d, t]) for t in range(H)])
         day_imp = np.array([pyo.value(m.imp[d, t]) for t in range(H)])
         day_chg = np.array([pyo.value(m.chg[d, t]) for t in range(H)])
@@ -354,6 +368,7 @@ def solve_joint_capacity_milp(
             np.array([pyo.value(m.uns[d, t]) for t in range(H)]) if m.uns is not None
             else np.zeros(H)
         )
+        # 按天数权重累加到全年统计
         total_gen += wgt * day_gen.sum()
         total_cur += wgt * day_cur.sum()
         total_load += wgt * load_by_day[d].sum()
@@ -379,9 +394,9 @@ def solve_joint_capacity_milp(
             }
         )
 
-    curtailment_rate = total_cur / total_gen if total_gen > 0 else 0.0
-    self_sufficiency = 1.0 - total_imp / total_load if total_load > 0 else 0.0
-    annual_net = pyo.value(m.obj)
+    curtailment_rate = total_cur / total_gen if total_gen > 0 else 0.0      # 弃电率
+    self_sufficiency = 1.0 - total_imp / total_load if total_load > 0 else 0.0  # 自给率
+    annual_net = pyo.value(m.obj)   # 目标值即年净收益
     # 环境收益明细（未开启时为 0，便于对账）
     annual_carbon = carbon_per_mwh * total_exp if include_environmental else 0.0
     annual_gc = gc_per_mwh * total_exp if include_environmental else 0.0

@@ -36,6 +36,7 @@ def _read_csv_any(path: str | Path) -> tuple[list[str], list[list[str]]]:
     """读任意编码的 CSV（优先 UTF-8-sig，回退 GBK），返回 (header, rows)。"""
     raw = Path(path).read_bytes()
     text = None
+    # 依次尝试常见编码，读到第一个能成功解码的为止
     for enc in ("utf-8-sig", "utf-8", "gbk"):
         try:
             text = raw.decode(enc)
@@ -48,6 +49,7 @@ def _read_csv_any(path: str | Path) -> tuple[list[str], list[list[str]]]:
     import csv
 
     rows = list(csv.reader(io.StringIO(text)))
+    # 丢弃全空行
     rows = [r for r in rows if any(c.strip() for c in r)]
     if not rows:
         raise ValueError(f"CSV 为空：{path}")
@@ -65,7 +67,9 @@ def _find_col(
     """
     low = [h.lower() for h in header]
     for i, h in enumerate(low):
+        # 所有关键字都命中才算候选列
         if all(k.lower() in h for k in keywords):
+            # 命中任一排除关键字则跳过
             if any(x.lower() in h for x in exclude):
                 continue
             return i
@@ -75,6 +79,7 @@ def _find_col(
 
 
 def _to_float(x: str) -> float:
+    # 去掉千分位逗号；常见缺测标记统一转 NaN
     s = (x or "").strip().replace(",", "")
     if s == "" or s.lower() in ("na", "nan", "null", "-", "--"):
         return float("nan")
@@ -86,6 +91,7 @@ def _interp_nan(arr: np.ndarray) -> np.ndarray:
     if np.all(np.isnan(arr)):
         raise ValueError("某列全部缺测，无法插值。")
     if np.any(np.isnan(arr)):
+        # 对缺测点做线性插值
         idx = np.arange(len(arr))
         good = ~np.isnan(arr)
         arr = np.interp(idx, idx[good], arr[good])
@@ -101,6 +107,7 @@ class LoadedWeather:
 def _sort_rows_by_time(header: list[str], rows: list[list[str]], ci_time: int) -> tuple[list[list[str]], bool]:
     """按时间列排序行（尽量 ISO 字符串可直接字典序比较）。返回 (rows, 是否发生过重排)。"""
     def key(r):
+        # 以时间列字符串直接字典序排序（ISO 格式可直接比较）
         return (r[ci_time] or "").strip()
 
     ordered = sorted(rows, key=key)
@@ -119,6 +126,7 @@ def load_weather_csv(
     notes: list[str] = []
 
     ci_time = _find_col(header, "time", require=False)
+    # 时间列可用 time / timestamp / date 三种命名
     if ci_time is None:
         ci_time = _find_col(header, "timestamp", require=False)
     if ci_time is None:
@@ -129,7 +137,7 @@ def load_weather_csv(
         notes.append("已按时间列重新排序（原文件时间非升序）。")
     ci_ghi = _find_col(header, "ghi", require=False)
     if ci_ghi is None:
-        ci_ghi = _find_col(header, "shortwave")
+        ci_ghi = _find_col(header, "shortwave")   # Open-Meteo 常用列名
     ci_temp = _find_col(header, "temp")
     # 风速列必须排除风向列（wind_dir / wind_direction / wd 等），否则会把风向当风速
     _wind_excl = ("dir", "wd", "direction")
@@ -154,6 +162,7 @@ def load_weather_csv(
 
     wind_col = ci_wind100 if ci_wind100 is not None else ci_wind10
     wind_header_low = header[wind_col].lower()
+    # 判断风速单位是否为 km/h，需换算成 m/s
     kmh = "km/h" in wind_header_low or "kmh" in wind_header_low
     factor = 1.0 / 3.6 if kmh else 1.0
     if ci_wind100 is not None:
@@ -171,10 +180,11 @@ def load_weather_csv(
     if ci_wdir is not None:
         wdir = _interp_nan([_to_float(r[ci_wdir]) for r in rows])
     else:
+        # 无风向列时按 0°（本项目出力模型不依赖风向）
         wdir = np.zeros(len(rows))
         notes.append("无风向列，按 0° 处理（本项目出力模型不依赖风向）。")
 
-    ghi = np.clip(ghi, 0, None)
+    ghi = np.clip(ghi, 0, None)   # 辐照不取负值
     series = WeatherSeries(
         latitude=latitude, longitude=longitude, elevation_m=elevation_m,
         times=times, ghi_wm2=ghi, temp_c=temp,
@@ -204,5 +214,5 @@ def load_load_csv(path: str | Path, *, column_hint: str = "load") -> np.ndarray:
     is_kw = "kw" in header[ci].lower() and "mwh" not in header[ci].lower()
     vals = _interp_nan([_to_float(r[ci]) for r in rows])
     if is_kw:
-        vals = vals / 1000.0
+        vals = vals / 1000.0   # kW → MW
     return np.clip(vals, 0, None)

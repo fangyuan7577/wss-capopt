@@ -40,6 +40,7 @@ def _econ_from(base: EconomicParams, overrides: dict | None) -> EconomicParams:
     """在基准经济参数上覆盖非 None 的字段（不改变其余默认口径）。"""
     if not overrides:
         return base
+    # 先剔除 None，只覆盖显式给定值的字段
     clean = {k: v for k, v in overrides.items() if v is not None}
     return replace(base, **clean) if clean else base
 
@@ -98,10 +99,12 @@ def analyze_capacity_case(
     load_base = base.dispatch.load_mw
     base_annual_load = float(load_base.sum()) or float(annual_load_mwh)
 
+    # 按目标容量放大的基准风光序列
     wind0 = wind_unit * spec["wind_mw"]
     pv0 = pv_unit * spec["pv_mw"]
 
     def evaluate(wind_series, pv_series, load_series, price_export):
+        # 单个 MC 样本：覆盖上网电价后走统一主流程重算，返回 (NPV, IRR)
         e = replace(econ, price_export=float(price_export))
         cfg_i = replace(config, economics=e)
         res = run_with_series(
@@ -131,9 +134,9 @@ def analyze_capacity_case(
     )
 
     npvs = np.asarray(mc.npv_samples, dtype=float)
-    npv_mean = float(np.mean(npvs))
-    npv_std = float(np.std(npvs, ddof=1)) if len(npvs) > 1 else 0.0
-    npv_cv = npv_std / abs(npv_mean) if npv_mean else 0.0
+    npv_mean = float(np.mean(npvs))                       # NPV 均值
+    npv_std = float(np.std(npvs, ddof=1)) if len(npvs) > 1 else 0.0   # 样本标准差
+    npv_cv = npv_std / abs(npv_mean) if npv_mean else 0.0  # 变异系数
     mc_summary = {
         "n_samples": int(n_samples),
         "seed": int(seed),
@@ -152,6 +155,7 @@ def analyze_capacity_case(
 
     # ---- 灵敏度龙卷风：围绕基准容量 / 电价扰动，看 NPV 变化幅度 ----
     def evaluate_sens(**kw) -> float:
+        # 取扰动后的容量/负荷/电价，其余用基准值
         w_cap = float(kw.get("wind_mw", spec["wind_mw"]))
         p_cap = float(kw.get("pv_mw", spec["pv_mw"]))
         target_load = float(kw.get("annual_load_mwh", base_annual_load))
@@ -181,6 +185,7 @@ def analyze_capacity_case(
     }
 
     def span(param: str, lo_mul: float, hi_mul: float):
+        # 以基准值 × 上下浮动倍数生成扰动区间；基准非正时无法扰动返回 None
         b = float(base_kwargs.get(param, 0.0))
         return None if b <= 0 else (b * lo_mul, b * hi_mul)
 
@@ -202,10 +207,12 @@ def analyze_capacity_case(
     }
     entries = []
     if range_by_key:
+        # 把中文标签映射回参数名，交给 sensitivity_tornado
         ranges = {key_to_param[k]: rng for k, rng in range_by_key.items()}
         raw = sensitivity_tornado(evaluate_sens, base_kwargs, ranges)
         label_of = {v: k for k, v in key_to_param.items()}
         for e in raw:
+            # 重新组织成中文标签 + 波动幅度的字典，便于看板/CLI 使用
             entries.append(
                 {
                     "parameter": label_of.get(e.parameter, e.parameter),
@@ -227,7 +234,7 @@ def analyze_capacity_case(
         "mean_wind_speed": mean_wind_speed,
         "annual_load_mwh": annual_load_mwh,
         "n_hours": int(n),
-        "base_npv": evaluate(wind0, pv0, load_base, econ.price_export)[0],
+        "base_npv": evaluate(wind0, pv0, load_base, econ.price_export)[0],  # 基准方案的 NPV
     }
 
     return UncertaintyAnalysis(case=case, monte_carlo=mc_summary, tornado=entries, npv_samples=npvs)

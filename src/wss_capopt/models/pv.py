@@ -29,9 +29,11 @@ def solar_position(
 
     采用简单的时角法（未含时差方程 refinement），用于无 pvlib 时的兜底。
     """
-    lat = np.radians(latitude_deg)
-    decl = np.radians(declination_deg(day_of_year))
+    lat = np.radians(latitude_deg)                # 纬度转弧度
+    decl = np.radians(declination_deg(day_of_year))  # 太阳赤纬转弧度
+    # 时角：以正午为 0，每小时 15°
     hour_angle = np.radians(15.0 * (np.asarray(timestamps_utc_hour, dtype=float) - 12.0))
+    # 高度角的正弦（球面三角关系）
     sin_alt = np.sin(lat) * np.sin(decl) + np.cos(lat) * np.cos(decl) * np.cos(hour_angle)
     altitude = np.degrees(np.arcsin(np.clip(sin_alt, -1.0, 1.0)))
     # 方位角（以正北为 0，顺时针）
@@ -39,6 +41,7 @@ def solar_position(
         np.sin(decl) - np.sin(lat) * np.sin(np.radians(altitude))
     ) / (np.cos(lat) * np.cos(np.radians(altitude)) + 1e-9)
     azimuth = np.degrees(np.arccos(np.clip(cos_az, -1.0, 1.0)))
+    # 下午时角为正，方位角取对称值（镜像到西半侧）
     azimuth = np.where(hour_angle > 0, 360.0 - azimuth, azimuth)
     return altitude, azimuth
 
@@ -60,16 +63,18 @@ def poa_irradiance(
 
     POA = DNI·cos(AOI) + DHI·(1+cosβ)/2 + GHI·albedo·(1-cosβ)/2
     """
-    alt = np.radians(altitude_deg)
-    az = np.radians(azimuth_deg)
-    beta = np.radians(tilt_deg)
-    gamma = np.radians(surface_azimuth_deg)
+    alt = np.radians(altitude_deg)              # 太阳高度角
+    az = np.radians(azimuth_deg)                # 太阳方位角
+    beta = np.radians(tilt_deg)                 # 组件倾角
+    gamma = np.radians(surface_azimuth_deg)     # 组件朝向方位角
 
+    # 入射角余弦：直射分量按 cos(AOI) 折算到倾斜面
     cos_aoi = (
         np.sin(alt) * np.cos(beta)
         + np.cos(alt) * np.sin(beta) * np.cos(az - gamma)
     )
-    cos_aoi = np.clip(cos_aoi, 0.0, None)
+    cos_aoi = np.clip(cos_aoi, 0.0, None)       # 背向太阳时取 0，不产生负辐照
+    # 倾斜面总辐照 = 直射 + 散射（各向同性天空）+ 地面反射
     poa = (
         dni * cos_aoi
         + dhi * (1.0 + np.cos(beta)) / 2.0
@@ -124,10 +129,14 @@ def pv_power_output(
     """
     poa = np.asarray(poa_wm2, dtype=float)
     tcell = np.asarray(cell_temp_c, dtype=float)
+    # 温度折损因子：以 25℃ 为基准，按功率温度系数线性修正，负值时钳到 0
     temp_factor = 1.0 + spec.temp_coeff_pmax * (tcell - STC_TEMPERATURE)
     temp_factor = np.clip(temp_factor, 0.0, None)
+    # 年衰减：第 1 年不衰减，之后逐年按固定比例递减
     degr = (1.0 - spec.degradation_per_year) ** (year - 1)
+    # 标况折算后乘以系统综合损耗（线损/逆变器/污损等）
     power = capacity_mw * (poa / STC_IRRADIANCE) * temp_factor * (1.0 - spec.system_loss) * degr
+    # 上限不超过扣除系统损耗后的额定容量
     return np.clip(power, 0.0, capacity_mw * (1.0 - spec.system_loss))
 
 

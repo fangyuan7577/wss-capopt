@@ -37,27 +37,27 @@ def simulate_rule_dispatch(
     wind = np.asarray(wind_mw, dtype=float)
     pv = np.asarray(pv_mw, dtype=float)
     load = np.asarray(load_mw, dtype=float)
-    n = len(load)
+    n = len(load)                                 # 时间步数（逐时）
     if not (len(wind) == len(pv) == n):
         raise ValueError("wind/pv/load 长度必须一致")
     if battery_spec is None:
         battery_spec = BatterySpec()
 
-    gen = wind + pv
+    gen = wind + pv                               # 风光总出力（MW）
 
-    charge = np.zeros(n)
-    discharge = np.zeros(n)
-    soc = np.zeros(n)
-    curtail = np.zeros(n)
-    export = np.zeros(n)
-    imp = np.zeros(n)
-    to_load = np.zeros(n)
-    unserved = np.zeros(n)
+    charge = np.zeros(n)                          # 储能充电功率（MW）
+    discharge = np.zeros(n)                       # 储能放电功率（MW）
+    soc = np.zeros(n)                             # 逐时 SOC
+    curtail = np.zeros(n)                         # 弃风弃光（MW，本步）
+    export = np.zeros(n)                          # 上网电量（MW）
+    imp = np.zeros(n)                             # 购电功率（MW）
+    to_load = np.zeros(n)                         # 新能源直供负荷（MW）
+    unserved = np.zeros(n)                        # 失负荷（MW）
 
     if export_limit_mw is None:
-        export_limit_mw = np.inf
+        export_limit_mw = np.inf                  # 未设上网限额 => 无限制
     if import_limit_mw is None:
-        import_limit_mw = np.inf
+        import_limit_mw = np.inf                  # 未设受电限额 => 无限制
 
     battery = None
     if battery_capacity_mwh > 0 and battery_power_mw > 0:
@@ -65,38 +65,39 @@ def simulate_rule_dispatch(
 
     for t in range(n):
         # 先满足直供
-        direct = min(gen[t], load[t])
+        direct = min(gen[t], load[t])             # 新能源直接供负荷部分
         to_load[t] = direct
-        surplus = gen[t] - direct
-        deficit = load[t] - direct
+        surplus = gen[t] - direct                 # 供负荷后的盈余
+        deficit = load[t] - direct                # 供负荷后的缺额
 
         # 储能：盈余则充，缺额则放
         if battery is not None:
             if surplus > 0:
                 state = battery.step(requested_charge_mw=surplus, requested_discharge_mw=0.0)
                 charge[t] = state.charge_mw
-                surplus -= state.charge_mw
+                surplus -= state.charge_mw        # 扣除实际充入电量
             elif deficit > 0:
                 state = battery.step(requested_charge_mw=0.0, requested_discharge_mw=deficit)
                 discharge[t] = state.discharge_mw
-                deficit -= state.discharge_mw
-                to_load[t] += state.discharge_mw
+                deficit -= state.discharge_mw     # 扣除实际放电量
+                to_load[t] += state.discharge_mw  # 放电也算供负荷
             soc[t] = state.soc
         else:
             soc[t] = 0.0
 
         # 盈余上网 / 弃电
         if surplus > 0:
-            allowed = min(surplus, export_limit_mw)
+            allowed = min(surplus, export_limit_mw)   # 受上网限额约束
             export[t] = allowed
-            curtail[t] = surplus - allowed
+            curtail[t] = surplus - allowed            # 超限部分弃掉
         # 缺额购电（受电网受电容量 import_limit_mw 限制；超出部分记为失负荷 unserved）
         if deficit > 0:
-            allowed_imp = min(deficit, import_limit_mw)
+            allowed_imp = min(deficit, import_limit_mw)   # 受受电容量约束
             imp[t] = allowed_imp
-            unserved[t] = deficit - allowed_imp
+            unserved[t] = deficit - allowed_imp           # 无法满足的负荷
 
     hours = np.arange(n)
+    # 统一口径构造结果（年电量、比率指标只在一处计算）
     res = build_dispatch_result(
         wind, pv, load, charge, discharge, soc, to_load, curtail, export, imp,
         unserved=unserved, hours=hours,
@@ -110,7 +111,8 @@ def simulate_rule_dispatch(
 def direct_stat_self_consumption(to_load: np.ndarray, discharge: np.ndarray, annual_gen: float) -> float:
     """自消纳率 = (直供负荷 + 储能放电供负荷) / 发电量。"""
     if annual_gen <= 0:
-        return 0.0
+        return 0.0                              # 无发电量时自消纳率取 0
+    # 直供 + 储能放电 的供负荷量占总发电量比例
     return float((np.sum(to_load)) / annual_gen)
 
 
@@ -125,6 +127,8 @@ def dispatch_revenue(
     """
     price_import = np.broadcast_to(np.asarray(price_import, dtype=float), result.hours.shape)
     price_export = np.broadcast_to(np.asarray(price_export, dtype=float), result.hours.shape)
+    # 上网电量 × 上网电价（MWh→kWh 乘 1e3，元/kWh×kWh=元）
     revenue = float(np.sum(result.grid_export_mwh * price_export * 1e3))
+    # 购电量 × 购电价
     cost = float(np.sum(result.grid_import_mwh * price_import * 1e3))
     return revenue - cost

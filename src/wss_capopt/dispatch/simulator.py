@@ -64,11 +64,11 @@ def build_dispatch_result(
     """
     load = np.asarray(load, dtype=float)
     n = len(load)
-    gen = wind + pv
-    ag = float(gen.sum())
-    al = float(load.sum())
+    gen = wind + pv                       # 风光总出力
+    ag = float(gen.sum())                 # 年发电量（MWh，逐时 MW×1h）
+    al = float(load.sum())                # 年负荷电量（MWh）
     if unserved is None:
-        unserved = np.zeros(n)
+        unserved = np.zeros(n)            # 无受电限制时失负荷为 0
     return DispatchResult(
         hours=np.arange(n) if hours is None else hours,
         wind_mw=wind, pv_mw=pv, load_mw=load, gen_total_mw=gen,
@@ -76,9 +76,12 @@ def build_dispatch_result(
         to_load_mwh=to_load, curtail_mwh=cur, grid_export_mwh=exp, grid_import_mwh=imp,
         unserved_mwh=unserved,
         annual_gen_mwh=ag, annual_load_mwh=al, annual_curtail_mwh=float(cur.sum()),
+        # 弃电率 = 弃电量 / 发电量
         curtailment_rate=float(cur.sum()) / ag if ag > 0 else 0.0,
+        # 自给率 = 1 - 购电量 / 负荷电量
         self_sufficiency=1.0 - float(imp.sum()) / al if al > 0 else 0.0,
+        # 自消纳率（默认口径）= 自用电量 / 发电量
         self_consumption=float(to_load.sum()) / ag if ag > 0 else 0.0,
+        # 可再生电量占比 = 发电量 / 负荷电量
         renewable_fraction=ag / al if al > 0 else 0.0,
     )
-

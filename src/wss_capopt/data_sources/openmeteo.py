@@ -65,28 +65,32 @@ class WeatherSeries:
 
 
 def _cache_key(lat: float, lon: float, start: str, end: str) -> str:
+    # 用坐标（4 位小数）+ 起止日期生成稳定的缓存键
     raw = f"{lat:.4f}_{lon:.4f}_{start}_{end}"
     return hashlib.md5(raw.encode("utf-8")).hexdigest()
 
 
 def _cache_path(lat: float, lon: float, start: str, end: str) -> Path:
+    # 缓存文件：<md5>.json
     return CACHE_DIR / f"{_cache_key(lat, lon, start, end)}.json"
 
 
 def _fetch_raw(lat: float, lon: float, start: str, end: str, timeout: float = 30.0) -> dict:
+    # 拼接 Open-Meteo Archive API 的查询串（UTC 时区）
     params = (
         f"?latitude={lat}&longitude={lon}"
         f"&start_date={start}&end_date={end}"
         f"&hourly={','.join(HOURLY_FIELDS)}&timezone=UTC"
     )
     url = API_URL + params
+    # 带 User-Agent，避免被服务端拒绝
     req = urllib.request.Request(url, headers={"User-Agent": "wss-capopt/0.1"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
 def _parse(raw: dict, lat: float, lon: float) -> WeatherSeries:
-    h = raw["hourly"]
+    h = raw["hourly"]                  # 逐时数据块
     units = raw.get("hourly_units", {})
     # Open-Meteo 默认风速单位是 km/h，必须换算为 m/s（模型全部按 m/s 口径）
     wind_factor = 1.0
@@ -94,6 +98,7 @@ def _parse(raw: dict, lat: float, lon: float) -> WeatherSeries:
         wind_factor = 1.0 / 3.6
 
     def arr(key, factor: float = 1.0):
+        # 把 JSON 列表转 numpy，None 变 NaN，并乘单位换算因子
         return np.array(
             [np.nan if v is None else float(v) * factor for v in h[key]], dtype=float
         )
@@ -128,11 +133,13 @@ def fetch_weather(
     cpath = _cache_path(latitude, longitude, start_date, end_date)
 
     if use_cache and cpath.exists():
+        # 命中缓存：直接读本地 JSON
         raw = json.loads(cpath.read_text(encoding="utf-8"))
     else:
         try:
             raw = _fetch_raw(latitude, longitude, start_date, end_date, timeout)
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
+            # 网络失败：有缓存则回退缓存，否则明确报错（不伪造数据）
             if cpath.exists():
                 raw = json.loads(cpath.read_text(encoding="utf-8"))
             else:
@@ -141,6 +148,7 @@ def fetch_weather(
                     f"请检查网络，或先用合成数据路径（pipeline.run_scenario）。"
                 ) from exc
         else:
+            # 抓取成功：写入缓存，保证离线可复现
             cpath.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
 
     ws = _parse(raw, latitude, longitude)
@@ -155,6 +163,7 @@ def _fill_missing_inplace(ws: WeatherSeries) -> None:
         if np.all(np.isnan(arr)):
             raise ValueError(f"气象字段 {name} 全部缺测，无法使用。")
         if np.any(np.isnan(arr)):
+            # 线性插值补齐个别缺测点
             idx = np.arange(len(arr))
             good = ~np.isnan(arr)
             setattr(ws, name, np.interp(idx, idx[good], arr[good]))
@@ -180,6 +189,7 @@ def ghi_to_poa_pvlib(
     try:
         import pvlib
 
+        # 用 pvlib 计算太阳位置、Erbs 拆分与倾斜面辐照（精度更高）
         loc = pvlib.location.Location(ws.latitude, ws.longitude, tz="UTC", altitude=ws.elevation_m)
         sp = loc.get_solarposition(times)
         erbs = pvlib.irradiance.erbs(
@@ -205,6 +215,7 @@ def ghi_to_poa_pvlib(
         temp_cell = cell_temperature_noct(poa, ws.temp_c)
         return poa, temp_cell
     except ImportError:
+        # 无 pvlib：回退到 models.pv 的简化纯 numpy 实现
         from ..models.pv import cell_temperature_noct, poa_from_ghi_split
 
         hours_local = pd.DatetimeIndex(times).hour.to_numpy()
@@ -215,6 +226,7 @@ def ghi_to_poa_pvlib(
 
 
 def _simple_solar_pos(hours_local, latitude_deg, times):
+    # 简化太阳位置（无 pvlib 时的兜底）
     from ..models.pv import solar_position
 
     day_of_year = times.dayofyear.to_numpy()
@@ -228,6 +240,7 @@ def pv_output_from_weather(
     from ..models.pv import pv_power_output
 
     tilt = spec.tilt_deg if tilt_deg is None else tilt_deg
+    # 由 POA 与组件温度算逐时出力
     poa, tcell = ghi_to_poa_pvlib(ws, tilt_deg=tilt, azimuth_deg=spec.azimuth_deg)
     return pv_power_output(poa, tcell, capacity_mw=capacity_mw, spec=spec)
 
@@ -245,12 +258,14 @@ def wind_speed_to_hub(
     from ..models.wind import wind_shear_log_law
 
     if abs(hub_height_m - 100.0) < 1e-6:
-        return ws.wind_speed_100m.copy()
+        return ws.wind_speed_100m.copy()   # 轮毂高度正好 100m，无需外推
+    # 用对数律外推到目标轮毂高度
     return wind_shear_log_law(ws.wind_speed_100m, h_ref=100.0, h_target=hub_height_m, z0=z0)
 
 
 def air_density_from_weather(ws: WeatherSeries) -> np.ndarray:
     """由实测气温与海拔估算空气密度 ρ = p/(R·T)。"""
+    # 由海拔按标准大气压公式估算气压（Pa），再代入理想气体状态方程
     p = 101325.0 * (1.0 - 2.25577e-5 * ws.elevation_m) ** 5.25588
     return p / (R_DRY_AIR * (ws.temp_c + 273.15))
 
@@ -260,6 +275,7 @@ def wind_output_from_weather(ws: WeatherSeries, capacity_mw: float, turbine, *, 
     from ..models.wind import PowerCurve, wind_power_output
 
     v_hub = wind_speed_to_hub(ws, turbine.hub_height_m, z0=z0)
+    # 用机组参数构造通用三段式功率曲线
     pc = PowerCurve(
         rated_power_mw=turbine.rated_power_mw,
         cut_in_speed=turbine.cut_in_speed,
@@ -275,6 +291,7 @@ def wind_output_from_weather(ws: WeatherSeries, capacity_mw: float, turbine, *, 
 # 便捷：拉一年数据
 # --------------------------------------------------------------------------- #
 def fetch_year(latitude: float, longitude: float, year: int, **kwargs) -> WeatherSeries:
+    # 计算整年日期区间（含闰年）
     start = date(year, 1, 1).isoformat()
     end = (date(year + 1, 1, 1) - timedelta(days=1)).isoformat()
     return fetch_weather(latitude, longitude, start, end, **kwargs)

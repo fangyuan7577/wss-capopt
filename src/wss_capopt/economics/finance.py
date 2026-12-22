@@ -57,7 +57,8 @@ def annuity_payment(principal: float, rate: float, years: int) -> float:
     if years <= 0:
         raise ValueError("years 必须为正")
     if rate <= 0:
-        return principal / years
+        return principal / years                     # 零利率：本金均摊
+    # 等额本息公式：P·r·(1+r)^n / ((1+r)^n - 1)
     f = (1.0 + rate) ** years
     return principal * rate * f / (f - 1.0)
 
@@ -67,13 +68,13 @@ def build_loan_schedule(principal: float, rate: float, years: int) -> LoanSchedu
     if principal < 0:
         raise ValueError("principal 不能为负")
     payment = annuity_payment(principal, rate, years)
-    interest = np.zeros(years)
-    principal_paid = np.zeros(years)
-    balance = np.zeros(years)
-    b = principal
+    interest = np.zeros(years)          # 各年利息
+    principal_paid = np.zeros(years)    # 各年偿还本金
+    balance = np.zeros(years)           # 各年末剩余本金
+    b = principal                       # 滚动本金余额
     for t in range(years):
-        i = b * rate
-        p = payment - i
+        i = b * rate                    # 当年利息 = 期初余额 × 利率
+        p = payment - i                 # 当年还本 = 年还款额 - 利息
         # 末年修正浮点误差，确保正好还清
         if t == years - 1:
             p = b
@@ -82,8 +83,8 @@ def build_loan_schedule(principal: float, rate: float, years: int) -> LoanSchedu
             payment_t = payment
         interest[t] = i
         principal_paid[t] = p
-        b = b - p
-        balance[t] = max(b, 0.0)
+        b = b - p                       # 更新剩余本金
+        balance[t] = max(b, 0.0)        # 数值兜底，不为负
         _ = payment_t
     return LoanSchedule(
         principal=principal, rate=rate, years=years, payment=payment,
@@ -109,9 +110,9 @@ def straight_line_depreciation(capex: float, years: int, life_years: int) -> np.
     返回长度 ``life_years`` 的数组。
     """
     dep = np.zeros(life_years)
-    n = min(years, life_years)
+    n = min(years, life_years)          # 折旧年限不得超过项目寿命
     if n > 0:
-        dep[:n] = capex / n
+        dep[:n] = capex / n             # 前 n 年等额计提
     return dep
 
 
@@ -177,26 +178,28 @@ def compute_financed_cashflow(
     opex = np.broadcast_to(np.asarray(yearly_opex, dtype=float), (life_years,)).copy()
 
     ebit = rev - opex                     # 息税前经营净收益
+    # 直线折旧（年限通常短于项目寿命）
     depreciation = straight_line_depreciation(capex, tax.depreciation_years, life_years)
 
-    debt = capex * debt_ratio
-    equity = capex - debt
+    debt = capex * debt_ratio             # 贷款本金
+    equity = capex - debt                 # 自有资金
 
     if debt > 0 and loan_years > 0:
-        loan = build_loan_schedule(debt, loan_rate, loan_years)
+        loan = build_loan_schedule(debt, loan_rate, loan_years)   # 生成摊还表
         interest = np.zeros(life_years)
         principal_repay = np.zeros(life_years)
-        n = min(loan_years, life_years)
-        interest[:n] = loan.interest[:n]
+        n = min(loan_years, life_years)    # 还款期不超过项目寿命
+        interest[:n] = loan.interest[:n]   # 把贷款期内的利息填入项目寿命数组
         principal_repay[:n] = loan.principal_paid[:n]
     else:
         loan = None
         interest = np.zeros(life_years)
         principal_repay = np.zeros(life_years)
 
+    # 应税利润 = 经营净收益 - 折旧 - 利息
     taxable = ebit - depreciation - interest
     if not tax.allow_loss_carryforward:
-        tax_base = np.maximum(taxable, 0.0)
+        tax_base = np.maximum(taxable, 0.0)   # 不允许结转：亏损年份税基取 0
     else:
         # 允许结转：负的应税利润累积到以后年度抵扣
         tax_base = np.zeros(life_years)
@@ -204,11 +207,11 @@ def compute_financed_cashflow(
         for t in range(life_years):
             v = taxable[t] + carry
             if v > 0:
-                tax_base[t] = v
+                tax_base[t] = v           # 抵扣完历史亏损后的应税部分
                 carry = 0.0
             else:
-                carry = v
-    income_tax = tax_base * tax.income_tax_rate
+                carry = v                 # 继续累积可结转亏损
+    income_tax = tax_base * tax.income_tax_rate   # 股东口径所得税
 
     # 全投资口径的所得税：应税利润**不含利息**（利息是融资带来的，
     # 计入全投资口径会把税盾错误地算成项目本身收益）。
@@ -225,14 +228,16 @@ def compute_financed_cashflow(
                 carry = 0.0
             else:
                 carry = v
-    income_tax_project = tax_base_project * tax.income_tax_rate
+    income_tax_project = tax_base_project * tax.income_tax_rate   # 全投资口径所得税
 
     # 股东现金流：经营净收益 - 利息 - 本金 - 所得税（含利息的税盾，用带利息的所得税）
     equity_cf_years = ebit - interest - principal_repay - income_tax
+    # 第 0 年为自有资金投入
     equity_cashflow = np.concatenate(([-equity], equity_cf_years))
 
     # 全投资现金流：经营净收益 - 所得税（不含融资影响，税基也不含利息）
     project_cf_years = ebit - income_tax_project
+    # 第 0 年为全额投资
     project_cashflow = np.concatenate(([-capex], project_cf_years))
 
     return FinanceResult(
@@ -287,11 +292,12 @@ def compare_leverage(
         loan_years=loan_years,
         tax=tax,
     )
-    no_debt = compute_financed_cashflow(debt_ratio=0.0, **common)
-    with_debt = compute_financed_cashflow(debt_ratio=debt_ratio, **common)
+    no_debt = compute_financed_cashflow(debt_ratio=0.0, **common)       # 全自有资金
+    with_debt = compute_financed_cashflow(debt_ratio=debt_ratio, **common)  # 含杠杆
     return LeverageComparison(
         no_debt=no_debt,
         with_debt=with_debt,
+        # 杠杆带来的权益回报增量（IRR 与 NPV 分别相减）
         equity_irr_gain=with_debt.equity_irr - no_debt.equity_irr,
         equity_npv_gain=with_debt.equity_npv - no_debt.equity_npv,
     )

@@ -124,14 +124,15 @@ def _to_float(v) -> float | None:
         return None
     s = str(v).strip()
     if s == "":
-        return None
+        return None   # 空字符串视为缺值
     try:
         return float(s)
     except ValueError:
-        return None
+        return None   # 非数值也视为缺值（不臆造）
 
 
 def _pick_side(rows: list[dict], side: str, what: str) -> dict:
+    # 在 CSV 行中找出指定 side（SAM / ours）的那一行
     for r in rows:
         if str(r.get("side", "")).strip().lower() == side.lower():
             return r
@@ -140,6 +141,7 @@ def _pick_side(rows: list[dict], side: str, what: str) -> dict:
 
 
 def _case_name(rows: list[dict], default: str) -> str:
+    # 取第一行非空 case_name；没有则用文件名
     for r in rows:
         name = str(r.get("case_name", "")).strip()
         if name:
@@ -165,7 +167,8 @@ def validate_inputs(inputs_csv: str | Path) -> str:
     for k in INPUT_NUMERIC_FIELDS:
         a, b = _to_float(sam.get(k)), _to_float(ours.get(k))
         if a is None or b is None:
-            continue
+            continue   # 任一侧未填则不校验该字段
+        # 允许极小的浮点误差
         if abs(a - b) > 1e-9 * max(1.0, abs(a), abs(b)):
             mismatches.append(f"{k}: SAM={a} vs ours={b}")
     if mismatches:
@@ -201,11 +204,13 @@ def _compare_rows(case_name: str, sam: dict, ours: dict) -> SamCompareResult:
         unit, orient = METRIC_META.get(metric, ("", "rel"))
         abs_diff = ov - sv
         if orient == "abs":
+            # 绝对差口径（如比率类指标）
             rel_diff = abs(abs_diff)
         elif abs(sv) < 1e-12:
             # SAM 基准为 0 而 ours 非 0：相对差不成立，用绝对差判断（避免 1e15 这种无意义数）
             rel_diff = float("inf") if abs(abs_diff) > 1e-9 else 0.0
         else:
+            # 相对差口径
             rel_diff = abs(abs_diff) / abs(sv)
 
         thr = DEFAULT_THRESHOLDS.get(metric)
@@ -214,6 +219,7 @@ def _compare_rows(case_name: str, sam: dict, ours: dict) -> SamCompareResult:
             same_sign = (sv >= 0) == (ov >= 0)
             verdict = "ok" if same_sign and rel_diff <= (thr or 0.5) else "warn"
         elif thr is not None:
+            # 有阈值指标：阈值内 ok，2 倍阈值内 warn，否则 fail
             if rel_diff <= thr:
                 verdict = "ok"
             elif rel_diff <= 2 * thr:
@@ -242,6 +248,7 @@ def _compare_rows(case_name: str, sam: dict, ours: dict) -> SamCompareResult:
 
 
 def _getf(src: dict, key: str, default: float | None = None) -> float | None:
+    # 读取字段并转 float；缺值时用默认值
     v = _to_float(src.get(key))
     return default if v is None else v
 
@@ -273,6 +280,7 @@ def run_ours_from_inputs(inputs: dict) -> dict:
     from ..economics.metrics import compute_cashflow
     from ..pipeline import run_scenario
 
+    # 按 SAM 侧参数跑固定容量 + 规则策略场景
     res = run_scenario(
         wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh, battery_power_mw=battery_power,
         mean_wind_speed=_getf(inputs, "mean_wind_speed", 7.5) or 7.5,
@@ -280,6 +288,7 @@ def run_ours_from_inputs(inputs: dict) -> dict:
         export_limit_mw=export_limit,
     )
     d = res.dispatch
+    # 按输入的投资单价重算 capex
     capex = (
         wind_mw * capex_w + pv_mw * capex_p
         + battery_mwh * capex_b + battery_power * capex_bp
@@ -435,6 +444,7 @@ def run_ours_from_series(
         battery_power_mw=battery_power, config=cfg, export_limit_mw=export_limit,
     )
     d = res.dispatch
+    # 与 SAM 同源场景下的 capex（按输入单价）
     capex = wind_mw * capex_w + pv_mw * capex_p + battery_mwh * capex_b + battery_power * capex_bp
     out = {
         "annual_gen_mwh": d.annual_gen_mwh,
@@ -509,6 +519,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     try:
         if args.weather_csv or args.load_csv:
+            # 有同源气象/负荷文件：走同源对标
             result, notes = compare_with_ours_same_source(
                 args.inputs, args.outputs,
                 weather_csv=args.weather_csv, load_csv=args.load_csv,
@@ -516,8 +527,10 @@ def main(argv: list[str] | None = None) -> int:
             for nline in notes:
                 print(f"[数据] {nline}")
         elif args.auto_ours:
+            # 只放 SAM 数据：平台按参数自算我方
             result = compare_with_ours(args.inputs, args.outputs)
         else:
+            # 两侧输出都由用户提供：直接比对
             result = compare(args.inputs, args.outputs)
     except (ValueError, FileNotFoundError) as exc:
         print(f"[对标失败] {exc}")
@@ -525,6 +538,7 @@ def main(argv: list[str] | None = None) -> int:
     md = result.to_markdown()
     print(md)
     if args.out:
+        # 可选：把 Markdown 报告落盘
         Path(args.out).write_text(md + "\n", encoding="utf-8")
     return 0 if result.all_ok else 1
 

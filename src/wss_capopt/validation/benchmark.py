@@ -35,6 +35,7 @@ def ensure_ascii_tempdir() -> tempfile.tempdir:
     current = tempfile.gettempdir()
 
     def _is_ascii(path: str) -> bool:
+        # 判断路径是否全程 ASCII
         try:
             path.encode("ascii")
             return True
@@ -185,6 +186,7 @@ def _build_case() -> dict:
 
 
 def _solve_ours(case: dict) -> dict:
+    # 用本项目 MILP 求解该算例
     res = solve_dispatch_milp(
         wind_mw=case["wind"], pv_mw=case["pv"], load_mw=case["load"],
         battery_capacity_mwh=case["cap"], battery_power_mw=case["power"],
@@ -206,14 +208,14 @@ def _solve_ours(case: dict) -> dict:
 
 def _solve_pypsa(case: dict) -> dict:
     """用 PyPSA 标准储能建模（Link 充电 + Store 无损 + Link 放电）求同一算例。"""
-    ensure_ascii_tempdir()
+    ensure_ascii_tempdir()   # Windows 中文路径下先把临时目录切到 ASCII
     import pandas as pd
     import pypsa
 
     T = case["T"]
     eta = np.sqrt(case["rte"])
 
-    n = pypsa.Network()
+    n = pypsa.Network()   # 新建空网络
     n.set_snapshots(pd.RangeIndex(T))
     n.add("Bus", "M")   # 交流母线
     n.add("Bus", "B")   # 电池内部母线
@@ -232,7 +234,7 @@ def _solve_pypsa(case: dict) -> dict:
     n.add("Store", "bat", bus="B", e_nom=case["cap"], e_initial=case["soc0"] * case["cap"],
           e_min_pu=case["soc_min"], e_max_pu=case["soc_max"], marginal_cost=0.0)
 
-    n.optimize(solver_name="highs", include_objective_constant=False)
+    n.optimize(solver_name="highs", include_objective_constant=False)   # HiGHS 求解
 
     avail = float(case["wind"].sum() + case["pv"].sum())
     dispatched = float(n.generators_t.p["wind"].sum() + n.generators_t.p["pv"].sum())
@@ -261,6 +263,7 @@ def pypsa_crosscheck() -> tuple[dict, dict, str]:
 # 汇总
 # --------------------------------------------------------------------------- #
 def _rel(a: float, b: float) -> float:
+    # 相对误差（分母取两者绝对值较大者，且下限 1 避免除零）
     return abs(a - b) / max(abs(a), abs(b), 1.0)
 
 

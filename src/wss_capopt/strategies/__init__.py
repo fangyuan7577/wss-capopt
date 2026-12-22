@@ -28,6 +28,7 @@ class DispatchStrategy(ABC):
 
     @abstractmethod
     def run(self, *, wind_mw, pv_mw, load_mw, battery_capacity_mwh, battery_power_mw) -> DispatchResult:
+        # 子类必须实现统一的 run 接口
         raise NotImplementedError
 
 
@@ -48,6 +49,7 @@ class RuleStrategy(DispatchStrategy):
         self.price_export = price_export
 
     def run(self, *, wind_mw, pv_mw, load_mw, battery_capacity_mwh, battery_power_mw):
+        # 规则策略直接把参数转交给规则调度引擎
         return simulate_rule_dispatch(
             wind_mw=wind_mw,
             pv_mw=pv_mw,
@@ -142,21 +144,21 @@ class MPCStrategy(DispatchStrategy):
             )
 
         H = max(1, int(self.config.horizon_hours))
-        step = max(1, int(self.config.solve_every))
+        step = max(1, int(self.config.solve_every))   # 每次只执行的前进步数
         spec = self.battery_spec
 
         # 状态跟踪
         battery = BatterySimulator(spec, battery_capacity_mwh, battery_power_mw)
-        soc_mwh = spec.initial_soc * battery.capacity_mwh
+        soc_mwh = spec.initial_soc * battery.capacity_mwh   # 当前储能量（MWh）
 
-        charge = np.zeros(n)
-        discharge = np.zeros(n)
-        soc_track = np.zeros(n)
-        imp = np.zeros(n)
-        exp = np.zeros(n)
-        cur = np.zeros(n)
-        to_load = np.zeros(n)
-        unserved = np.zeros(n)
+        charge = np.zeros(n)       # 逐时充电功率
+        discharge = np.zeros(n)    # 逐时放电功率
+        soc_track = np.zeros(n)    # 逐时 SOC
+        imp = np.zeros(n)          # 逐时购电
+        exp = np.zeros(n)          # 逐时上网
+        cur = np.zeros(n)          # 逐时弃电
+        to_load = np.zeros(n)      # 逐时自用负荷
+        unserved = np.zeros(n)     # 逐时失负荷
 
         # 电价支持标量或逐时数组；逐时数组需按窗口切片，否则长度不匹配
         pi_arr = np.broadcast_to(np.asarray(self.price_import, dtype=float), (n,)) if np.ndim(self.price_import) > 0 else None
@@ -166,12 +168,15 @@ class MPCStrategy(DispatchStrategy):
         n_fallback = 0
         t = 0
         while t < n:
-            end = min(t + H, n)
+            end = min(t + H, n)                         # 当前窗口右端（不越界）
+            # 由当前储能量换算 SOC，并钳在允许区间内作为窗口初值
             soc_frac = soc_mwh / battery.capacity_mwh if battery.capacity_mwh > 0 else 0.0
             soc_frac = min(max(soc_frac, spec.soc_min), spec.soc_max)
+            # 逐时电价按窗口切片；标量则原样传
             win_pi = pi_arr[t:end] if pi_arr is not None else pi_scalar
             win_pe = pe_arr[t:end] if pe_arr is not None else pe_scalar
             try:
+                # 在窗口内求解最优充放电计划
                 plan = solve_dispatch_milp(
                     wind_mw=wind[t:end], pv_mw=pv[t:end], load_mw=load[t:end],
                     battery_capacity_mwh=battery_capacity_mwh, battery_power_mw=battery_power_mw,
@@ -198,10 +203,10 @@ class MPCStrategy(DispatchStrategy):
                 plan_dis = fb.battery_discharge_mw
 
             # 执行前 step 步
-            n_exec = min(step, end - t)
+            n_exec = min(step, end - t)   # 实际可执行步数
             for k in range(n_exec):
                 tt = t + k
-                gen = wind[tt] + pv[tt]
+                gen = wind[tt] + pv[tt]   # 该时段风光总出力
 
                 # 直接执行优化器给出的充/放计划（MPC 允许从电网买电充电做套利，
                 # 不再用"是否盈余/缺额"门控——否则谷时买电充能的套利被封死）。
@@ -211,7 +216,7 @@ class MPCStrategy(DispatchStrategy):
 
                 charge[tt] = st.charge_mw
                 discharge[tt] = st.discharge_mw
-                soc_mwh = st.soc * battery.capacity_mwh
+                soc_mwh = st.soc * battery.capacity_mwh   # 更新储能量
                 soc_track[tt] = st.soc
 
                 # 单节点能量平衡（净值法，与调度器口径一致）：
@@ -220,16 +225,16 @@ class MPCStrategy(DispatchStrategy):
                 net = gen - load[tt] - st.charge_mw + st.discharge_mw
                 if net >= 0:
                     lim = np.inf if self.export_limit_mw is None else self.export_limit_mw
-                    allowed = min(net, lim)
+                    allowed = min(net, lim)   # 受上网限额约束
                     exp[tt] = allowed
-                    cur[tt] = net - allowed
+                    cur[tt] = net - allowed   # 超限部分弃掉
                 else:
                     # 受电容量受限时，超出部分记为失负荷
                     lim_imp = np.inf if self.import_limit_mw is None else self.import_limit_mw
                     need = -net
-                    allowed_imp = min(need, lim_imp)
+                    allowed_imp = min(need, lim_imp)   # 受受电容量约束
                     imp[tt] = allowed_imp
-                    unserved[tt] = need - allowed_imp
+                    unserved[tt] = need - allowed_imp   # 无法满足的负荷
 
                 # 自用负荷 = 直供 + 储能放电（不超过负荷）
                 to_load[tt] = min(gen, load[tt]) + st.discharge_mw
@@ -239,6 +244,7 @@ class MPCStrategy(DispatchStrategy):
         if n_fallback:
             import warnings
 
+            # 有窗口降级时必须发出可见告警
             warnings.warn(
                 f"MPC 有 {n_fallback} 个窗口求解失败并降级为规则策略，结果可信度下降。",
                 RuntimeWarning,
@@ -289,6 +295,7 @@ class TwoStageStochasticStrategy(DispatchStrategy):
         results = []
         weights = []
         for sc in self.scenarios:
+            # 逐场景做追索调度
             r = self.recourse.run(
                 wind_mw=sc.wind_mw, pv_mw=sc.pv_mw, load_mw=sc.load_mw,
                 battery_capacity_mwh=battery_capacity_mwh, battery_power_mw=battery_power_mw,
@@ -296,7 +303,7 @@ class TwoStageStochasticStrategy(DispatchStrategy):
             results.append(r)
             weights.append(sc.weight)
         weights = np.asarray(weights, dtype=float)
-        weights /= weights.sum()
+        weights /= weights.sum()   # 归一化为概率
         # 返回概率加权后的"代表性"结果（期望轨迹），供统一接口/看板使用
         return merge_scenario_results(results, weights)
 
@@ -304,10 +311,12 @@ class TwoStageStochasticStrategy(DispatchStrategy):
 def merge_scenario_results(results: list[DispatchResult], weights: np.ndarray) -> DispatchResult:
     """把多场景结果按权重合并为一个代表结果（逐时加权）。"""
     def wsum(attr):
+        # 对某个逐时属性按场景权重求和
         return sum(w * getattr(r, attr) for w, r in zip(weights, results))
 
-    base = results[0]
+    base = results[0]   # 取第一个场景提供时段索引
     def _uns(r):
+        # 失负荷长度不匹配时补 0，避免维度错误
         u = getattr(r, "unserved_mwh", None)
         return u if (u is not None and len(u) == len(base.hours)) else np.zeros(len(base.hours))
 

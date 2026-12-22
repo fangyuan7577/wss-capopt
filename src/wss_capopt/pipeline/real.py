@@ -47,16 +47,19 @@ def run_real_scenario(
     """
     if config is None:
         config = RunConfig()
+    # 抓取整年真实气象（有本地缓存，离线可复现）
     ws = fetch_weather(
         latitude, longitude,
         f"{year}-01-01", f"{year}-12-31",
     )
     n = len(ws)
 
+    # 用真实气象算风光逐时出力
     wind_series = wind_output_from_weather(ws, wind_mw, config.turbine)
     pv_series = pv_output_from_weather(ws, pv_mw, config.pv, tilt_deg=tilt_deg)
 
     if load_source == "opsd":
+        # 真实负荷：读取 OPSD 样例并重采样到当年长度
         from ..data_sources.loads import load_opsd_sample, resample_to_hours
 
         base = load_opsd_sample(load_country)
@@ -69,10 +72,12 @@ def run_real_scenario(
                 load_values = load_values * (annual_load_mwh / cur)
         load_mw = load_values
     else:
+        # 模板负荷（假设值）：按负荷类型与年电量生成
         rng = np.random.default_rng(config.seed)
         load_spec = LoadSpec(load_type=load_type, annual_energy_mwh=annual_load_mwh)
         load_mw = generate_load_series(n, load_spec, rng=rng).values_mw
 
+    # 规则调度 + 经济（与合成版共用同一套口径）
     res = simulate_rule_dispatch(
         wind_mw=wind_series,
         pv_mw=pv_series,

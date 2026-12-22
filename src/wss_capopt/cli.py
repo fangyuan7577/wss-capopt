@@ -16,15 +16,18 @@ from .pipeline import run_scenario
 
 
 def _float_list(s: str) -> list[float]:
+    # 把逗号分隔字符串解析成浮点列表（忽略空项）
     return [float(x) for x in s.split(",") if x.strip() != ""]
 
 
 def _pretty_summary(s: dict) -> str:
     """把一个场景的指标排成人读摘要（保留 JSON 给脚本用，另加这块便于人看）。"""
     def money(v):
+        # 金额格式化：大于万元用"万元"，否则用"元"
         return f"{v/1e4:,.1f} 万元" if abs(v) >= 1e4 else f"{v:,.0f} 元"
 
     irr = s.get("irr")
+    # IRR 异常大（如无解或极端值）时显示"—"
     irr_txt = f"{irr*100:.2f} %" if isinstance(irr, (int, float)) and abs(irr) < 1e6 else "—"
     lines = [
         "=" * 46,
@@ -115,10 +118,11 @@ def cmd_scan(args: argparse.Namespace) -> int:
         wind_mw=1.0, pv_mw=1.0, battery_mwh=0.0, battery_power_mw=0.0,
         mean_wind_speed=args.mean_wind, annual_load_mwh=args.load,
     )
-    wind_unit = base.dispatch.wind_mw  # 1 MW 装机下的逐时出力
+    wind_unit = base.dispatch.wind_mw  # 1 MW 装机下的逐时出力（即单位容量出力曲线）
     pv_unit = base.dispatch.pv_mw
-    load = base.dispatch.load_mw
+    load = base.dispatch.load_mw       # 逐时负荷
     econ = EconomicParams()
+    # 在给定网格上扫描容量组合，取 NPV 最高者
     scan = capacity_scan(
         wind_grid=_float_list(args.wind),
         pv_grid=_float_list(args.pv),
@@ -150,9 +154,11 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     wind_unit = base.dispatch.wind_mw / 100.0
     pv_unit = base.dispatch.pv_mw / 100.0
     load = base.dispatch.load_mw
+    # 把全年压成代表日，降低 MILP 规模
     rep = build_representative_days(wind_unit, pv_unit, load, n_days=args.days, hours_per_day=24)
 
     econ = EconomicParams(price_import=args.price_import, price_export=args.price_export)
+    # 联合优化容量与运行（0-1 投资决策）
     out = solve_joint_capacity_milp(
         wind_unit_by_day=rep["wind"], pv_unit_by_day=rep["pv"], load_by_day=rep["load"],
         day_weights=rep["weights"],
@@ -193,6 +199,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     pv = base.dispatch.pv_mw
     load = base.dispatch.load_mw
 
+    # 策略名 -> 构造函数
     registry = {
         "rule": lambda: RuleStrategy(
             price_import=args.price_import, price_export=args.price_export,
@@ -215,6 +222,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
         _orig_run = _s.run
 
         def _run_with_progress(*a, _orig=_orig_run, **_kw):
+            # 每次开始跑一个策略前打一次进度
             _progress()
             return _orig(*a, **_kw)
 
@@ -307,6 +315,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         export_limit_mw=args.export_limit, import_limit_mw=args.import_limit,
     )
     d = result.dispatch
+    # 导出列的顺序（与 DispatchResult 字段对应）
     cols = [
         "hour", "wind_mw", "pv_mw", "load_mw", "gen_total_mw",
         "battery_charge_mw", "battery_discharge_mw", "soc",
@@ -318,6 +327,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         w = csv.writer(f)
         w.writerow(cols)
         for i in range(n):
+            # 逐小时写一行；失负荷在缺失时按 0 输出
             w.writerow([
                 int(d.hours[i]), d.wind_mw[i], d.pv_mw[i], d.load_mw[i], d.gen_total_mw[i],
                 d.battery_charge_mw[i], d.battery_discharge_mw[i], d.soc[i],
@@ -355,6 +365,7 @@ def cmd_sam(args: argparse.Namespace) -> int:
 
     try:
         if args.weather_csv or args.load_csv:
+            # 有同源气象/负荷：走同源对标
             result, notes = compare_with_ours_same_source(
                 args.inputs, args.outputs,
                 weather_csv=args.weather_csv, load_csv=args.load_csv,
@@ -362,8 +373,10 @@ def cmd_sam(args: argparse.Namespace) -> int:
             for nline in notes:
                 print(f"[数据] {nline}")
         elif args.auto_ours:
+            # 只放 SAM 数据：平台按参数自算我方
             result = compare_with_ours(args.inputs, args.outputs)
         else:
+            # 两侧输出都由用户提供：直接比对
             result = compare(args.inputs, args.outputs)
     except FileNotFoundError as exc:
         print(f"[错误] 找不到文件：{exc.filename or exc}；请检查路径，CSV 模板见 docs/sam/", file=sys.stderr)
@@ -394,7 +407,7 @@ def _add_site_params(sp, cap_type, defaults):
     }
     for dest in ("wind", "pv", "battery", "power", "mean_wind", "load", "export_limit", "import_limit"):
         if dest not in defaults:
-            continue
+            continue   # 该子命令未使用此参数则跳过
         sp.add_argument("--" + dest.replace("_", "-"), type=types[dest], default=defaults[dest],
                         help=helps.get(dest))
 

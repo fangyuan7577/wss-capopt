@@ -101,18 +101,21 @@ def _build_cashflow(
     这是 run_scenario / run_with_series / real.run_real_scenario 共用的经济段，
     抽出来避免三处逐字重复（改口径时只改一处）。返回 (capex, yearly_net, life, cashflow)。
     """
+    # 初始投资：风光按 MW、储能按能量+功率两部分
     capex = (
         wind_mw * econ.capex_wind_per_mw
         + pv_mw * econ.capex_pv_per_mw
         + battery_mwh * econ.capex_storage_per_mwh
         + battery_power_mw * econ.capex_storage_per_mw
     )
-    yearly_net = dispatch_revenue(res, econ.price_import, econ.price_export)
-    opex = capex * econ.opex_fraction
-    life = econ.project_life_years
+    yearly_net = dispatch_revenue(res, econ.price_import, econ.price_export)   # 年净收益
+    opex = capex * econ.opex_fraction     # 年运维（按投资比例）
+    life = econ.project_life_years        # 项目寿命
+    # 发电量逐年衰减（统一按 0.5%/年简化）
     annual_energy = np.array(
         [res.annual_gen_mwh * (1 - 0.005) ** (y - 1) for y in range(1, life + 1)]
     )
+    # 组装现金流并计算 NPV/IRR/回收期/LCOE
     cf = compute_cashflow(
         capex=capex,
         yearly_revenue=np.full(life, yearly_net),
@@ -141,11 +144,12 @@ def run_scenario(
     """跑一个给定容量的完整场景（演示数据为合成气象/负荷）。"""
     if config is None:
         config = RunConfig()
-    rng = np.random.default_rng(config.seed)
+    rng = np.random.default_rng(config.seed)   # 固定随机种子，保证可复现
     n = config.n_hours
-    day_of_year = (np.arange(n) // 24) % 365 + 1
+    day_of_year = (np.arange(n) // 24) % 365 + 1   # 每个小时对应的年中日序
 
     # ---- 风电 ----
+    # 先生成 10m 风速，再用幂律外推到轮毂高度
     ws_base = wind_model.generate_wind_speed_series(n, mean_wind_speed, k=2.0, rng=rng)
     ws_hub = wind_model.wind_shear_power_law(ws_base, h_ref=10.0, h_target=config.turbine.hub_height_m)
     pc = wind_model.PowerCurve(
@@ -177,6 +181,7 @@ def run_scenario(
     load_series = load_model.generate_load_series(n, load_spec, rng=rng)
 
     # ---- 调度 ----
+    # 规则策略逐时调度（风光出力按装机缩放后交给引擎）
     res = simulate_rule_dispatch(
         wind_mw=wind_series,
         pv_mw=pv_unit * pv_mw,
@@ -204,6 +209,7 @@ def run_scenario(
         from ..economics.finance import compute_financed_cashflow
 
         fcfg = config.finance
+        # 用 finance 配置覆盖贷款利率/期限/税率等，得到股东口径结果
         fin = compute_financed_cashflow(
             capex=capex,
             yearly_revenue=np.full(life, yearly_net),
@@ -256,6 +262,7 @@ def run_with_series(
         config = RunConfig()
     econ = config.economics
 
+    # 直接用传入的逐时序列做规则调度，不生成任何数据
     res = simulate_rule_dispatch(
         wind_mw=np.asarray(wind_series_mw, dtype=float),
         pv_mw=np.asarray(pv_series_mw, dtype=float),

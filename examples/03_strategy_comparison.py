@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "src"))   # 允许直接以脚本方式导入 wss_capopt
 
 from wss_capopt.strategies import (  # noqa: E402
     MPCStrategy,
@@ -59,8 +59,9 @@ def main() -> int:
     print("=== 运行策略对比 ===")
     print(f"算例：{len(load)} 小时，风电峰值 {wind.max():.1f} MW，光伏峰值 {pv.max():.1f} MW，"
           f"负荷 {load.min():.1f}~{load.max():.1f} MW，储能 {battery_mwh:.0f}MWh/{battery_mw:.0f}MW")
-    print(f"电价：谷 0.30（0-7点）、平 0.65、峰 1.10（18-21点）元/kWh\n")
+    print("电价：谷 0.30（0-7点）、平 0.65、峰 1.10（18-21点）元/kWh\n")
 
+    # 先由原始时序生成场景集并缩减，供两阶段随机策略使用
     ss = build_scenario_set(wind, pv, load, n_scenarios=60, n_reduced=5, seed=7)
     strategies = [
         RuleStrategy(price_import=pi, price_export=pe),
@@ -85,6 +86,7 @@ def main() -> int:
     rule_rev = cmp[0].annual_revenue
     print()
     for c in cmp[1:]:
+        # 相对规则策略的收益增量（百分比）
         gain = c.annual_revenue - rule_rev
         print(f"  {c.name} 相对规则策略：{gain:+,.0f} 元（{(gain/abs(rule_rev)*100 if rule_rev else 0):+.1f}%）")
 
@@ -114,6 +116,7 @@ def _plot(cmp, wind, pv, load, pi, pe, battery_mwh, battery_mw) -> None:
         }
         fig, axes = plt.subplots(2, 1, figsize=(10, 7), sharex=True)
         ax = axes[0]
+        # 上子图：负荷与风光总出力
         ax.plot(np.arange(len(load)), load, "k", lw=2, label="负荷")
         ax.plot(np.arange(len(load)), wind + pv, color="tab:green", alpha=0.7, label="风光合计出力")
         ax.set_ylabel("功率 (MW)")
@@ -123,8 +126,10 @@ def _plot(cmp, wind, pv, load, pi, pe, battery_mwh, battery_mw) -> None:
 
         ax2 = axes[1]
         for name, strat in runs.items():
+            # 逐策略跑一遍，取储能净放电轨迹
             r = strat.run(wind_mw=wind, pv_mw=pv, load_mw=load,
                           battery_capacity_mwh=battery_mwh, battery_power_mw=battery_mw)
+            # 净放电 = 放电 - 充电（正=放，负=充）
             net = r.battery_discharge_mw - r.battery_charge_mw
             ax2.plot(np.arange(len(load)), net, label=name, lw=1.4)
         ax2.axhline(0, color="gray", lw=0.8)
@@ -140,6 +145,7 @@ def _plot(cmp, wind, pv, load, pi, pe, battery_mwh, battery_mw) -> None:
         # 汇总柱状
         fig, axes = plt.subplots(1, 3, figsize=(12, 4))
         names = [c.name for c in cmp]
+        # 三张柱状图：净收入 / 购电量 / 自给率
         axes[0].bar(names, [c.annual_revenue / 1e4 for c in cmp])
         axes[0].set_title("净收入 (万元)")
         axes[1].bar(names, [c.annual_import_mwh for c in cmp])

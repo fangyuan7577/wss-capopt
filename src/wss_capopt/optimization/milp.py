@@ -81,6 +81,7 @@ def solve_dispatch_milp(
         ) from exc
 
     n = len(load_mw)
+    # 把电价广播到每个时段（元/kWh）
     pi = np.broadcast_to(np.asarray(price_import, dtype=float), (n,)).tolist()
     pe = np.broadcast_to(np.asarray(price_export, dtype=float), (n,)).tolist()
     wind = np.asarray(wind_mw, dtype=float)
@@ -88,15 +89,19 @@ def solve_dispatch_milp(
     load = np.asarray(load_mw, dtype=float)
 
     m = pyo.ConcreteModel()
-    m.T = pyo.RangeSet(0, n - 1)
+    m.T = pyo.RangeSet(0, n - 1)   # 时段集合 0..n-1
 
+    # 决策变量：充/放功率受额定功率约束
     m.chg = pyo.Var(m.T, bounds=(0, battery_power_mw))
     m.dis = pyo.Var(m.T, bounds=(0, battery_power_mw))
+    # 购电变量：有受电上限时用上限，否则无上限
     imp_ub = float(import_limit_mw) if import_limit_mw is not None else None
     m.imp = pyo.Var(m.T, bounds=(0, imp_ub))
+    # 上网变量：无上网限额时用一个大数代替 ∞
     limit = float(export_limit_mw) if export_limit_mw is not None else 1e9
     m.exp = pyo.Var(m.T, bounds=(0, limit))
-    m.cur = pyo.Var(m.T, bounds=(0, None))
+    m.cur = pyo.Var(m.T, bounds=(0, None))   # 弃电
+    # SOC 变量按其可用上下限约束
     m.soc = pyo.Var(m.T, bounds=(battery_capacity_mwh * soc_min, battery_capacity_mwh * soc_max))
 
     # 受电容量受限时，允许电网少供（失负荷），需引入 unserved 变量并计入平衡式；
@@ -106,21 +111,24 @@ def solve_dispatch_milp(
     # 取 max(1000, 100×最大购电价[元/MWh])，保证甩负荷永远比购电贵。
     limited_import = import_limit_mw is not None
     if limited_import:
-        m.uns = pyo.Var(m.T, bounds=(0, None))
+        m.uns = pyo.Var(m.T, bounds=(0, None))   # 失负荷变量
+        # 失负荷惩罚取 max(1000, 100×最大购电价[元/MWh])，保证永远比购电贵
         unserved_penalty = max(1.0e3, 100.0 * float(max(pi)) * 1e3)
     else:
         m.uns = None
         unserved_penalty = 0.0
 
-    eta = np.sqrt(round_trip_efficiency)
+    eta = np.sqrt(round_trip_efficiency)   # 单向效率 = 往返效率开方
 
     def balance_rule(m, t):
+        # 功率平衡：供给（风光+购电+放电+失负荷）= 需求（负荷+充电+上网+弃电）
         if m.uns is not None:
             return (wind[t] + pv[t] + m.imp[t] + m.dis[t] + m.uns[t]
                     == load[t] + m.chg[t] + m.exp[t] + m.cur[t])
         return wind[t] + pv[t] + m.imp[t] + m.dis[t] == load[t] + m.chg[t] + m.exp[t] + m.cur[t]
 
     def soc_rule(m, t):
+        # SOC 演进：首步从初始 SOC 起算，之后每步累加（充电×η - 放电/η）
         if t == 0:
             return m.soc[t] == battery_capacity_mwh * initial_soc + eta * m.chg[t] - m.dis[t] / eta
         return m.soc[t] == m.soc[t - 1] + eta * m.chg[t] - m.dis[t] / eta
@@ -130,15 +138,18 @@ def solve_dispatch_milp(
 
     # ---- 可选：0-1 启停（互斥）约束 ----
     if unit_commitment:
-        big_m = 1e6
+        big_m = 1e6   # 大 M 常数
         exp_cap = limit if limit < big_m else big_m
         imp_cap = imp_ub if imp_ub is not None else big_m
+        # 0-1 二进制变量：充、放、购、售各自的开关
         m.u_chg = pyo.Var(m.T, domain=pyo.Binary)
         m.u_dis = pyo.Var(m.T, domain=pyo.Binary)
         m.u_imp = pyo.Var(m.T, domain=pyo.Binary)
         m.u_expv = pyo.Var(m.T, domain=pyo.Binary)
+        # 功率 ≤ 上限 × 开关（开关为 0 时该方向必须为 0）
         m.c_chg_ub = pyo.Constraint(m.T, rule=lambda m, t: m.chg[t] <= battery_power_mw * m.u_chg[t])
         m.c_dis_ub = pyo.Constraint(m.T, rule=lambda m, t: m.dis[t] <= battery_power_mw * m.u_dis[t])
+        # 充放互斥、购售互斥
         m.c_cd_excl = pyo.Constraint(m.T, rule=lambda m, t: m.u_chg[t] + m.u_dis[t] <= 1)
         m.c_imp_ub = pyo.Constraint(m.T, rule=lambda m, t: m.imp[t] <= imp_cap * m.u_imp[t])
         m.c_exp_ub = pyo.Constraint(m.T, rule=lambda m, t: m.exp[t] <= exp_cap * m.u_expv[t])
@@ -147,14 +158,16 @@ def solve_dispatch_milp(
         m.u_chg = m.u_dis = m.u_imp = m.u_expv = None
 
     def obj_rule(m):
+        # 净收益 = 上网收入 - 购电成本（电价元/kWh × 1e3 换成元/MWh）
         base = sum(pe[t] * 1e3 * m.exp[t] - pi[t] * 1e3 * m.imp[t] for t in m.T)
         if m.uns is not None:
+            # 扣除失负荷惩罚
             base -= unserved_penalty * sum(m.uns[t] for t in m.T)
         return base
 
     m.obj = pyo.Objective(rule=obj_rule, sense=pyo.maximize)
 
-    solver = pyo.SolverFactory("highs")
+    solver = pyo.SolverFactory("highs")   # HiGHS 求解器
     results = solver.solve(m)
 
     status = str(results.solver.termination_condition)
@@ -164,6 +177,7 @@ def solve_dispatch_milp(
         raise RuntimeError(f"MILP 求解未达最优：{status}（求解器可用性/模型规模需排查）")
 
     def _vals(var):
+        # 把 Pyomo 变量逐时段取值转成 numpy（None 保持 None）
         return np.array([pyo.value(var[t]) for t in m.T]) if var is not None else None
 
     return MILPResult(

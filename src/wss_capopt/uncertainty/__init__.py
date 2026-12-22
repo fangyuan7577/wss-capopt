@@ -55,26 +55,31 @@ def monte_carlo(
     irrs = np.empty(n_samples)
 
     for i in range(n_samples):
-        wmul = max(rng.normal(1.0, wind_cv), 0.1)
-        pmul = max(rng.normal(1.0, pv_cv), 0.1)
-        lmul = max(rng.normal(1.0, load_cv), 0.1)
-        prmul = max(rng.normal(1.0, price_cv), 0.1)
+        # 以 1 为均值的正态乘子，模拟相对波动；下限 0.1 防止出现过小值
+        wmul = max(rng.normal(1.0, wind_cv), 0.1)     # 风速乘子
+        pmul = max(rng.normal(1.0, pv_cv), 0.1)       # 辐照乘子
+        lmul = max(rng.normal(1.0, load_cv), 0.1)     # 负荷乘子
+        prmul = max(rng.normal(1.0, price_cv), 0.1)   # 电价乘子
 
+        # 按乘子扰动基准序列（未提供基准的项传 None）
         wind = None if base_wind is None else base_wind * wmul
         pv = None if base_pv is None else base_pv * pmul
         load = None if base_load is None else base_load * lmul
         price = base_price * prmul
 
+        # 调用评估函数得到该样本的 NPV/IRR
         npv, irr = evaluate_fn(wind, pv, load, price)
         npvs[i] = npv
         irrs[i] = irr
 
     def pct(arr, q):
+        # 忽略 NaN 的分位数
         return float(np.nanpercentile(arr, q))
 
     return MonteCarloResult(
         npv_samples=npvs,
         irr_samples=irrs,
+        # NPV > 0 的样本占比即"盈利概率"
         probability_positive_npv=float(np.mean(np.nan_to_num(npvs) > 0)),
         npv_p10=pct(npvs, 10),
         npv_p50=pct(npvs, 50),
@@ -107,6 +112,7 @@ def sensitivity_tornado(
     evaluate_fn(**base_kwargs)  # 触发一次基线求值，保持既有副作用行为
     entries: list[TornadoEntry] = []
     for name, (lo, hi) in parameter_ranges.items():
+        # 仅把当前参数替换为低值/高值，其余保持基准
         kw_lo = dict(base_kwargs, **{name: lo})
         kw_hi = dict(base_kwargs, **{name: hi})
         entries.append(
@@ -119,6 +125,7 @@ def sensitivity_tornado(
                 npv_high=evaluate_fn(**kw_hi),
             )
         )
+    # 按对 NPV 的影响幅度从大到小排序（龙卷风图自上而下）
     entries.sort(key=lambda e: abs(e.npv_high - e.npv_low), reverse=True)
     return entries
 

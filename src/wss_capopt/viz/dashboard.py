@@ -45,6 +45,7 @@ def main() -> None:
         econ = EconomicParams(discount_rate=discount, price_export=price_export)
         finance_cfg = None
         if finance_tuple is not None:
+            # 启用融资：把债务比例/利率/期限与税率打包成配置
             from wss_capopt.economics.finance import TaxParams
 
             debt_ratio, loan_rate, loan_years = finance_tuple
@@ -60,6 +61,7 @@ def main() -> None:
         )
 
     with st.sidebar:
+        # ---- 左侧调参区 ----
         st.header("容量方案")
         wind_mw = st.slider("风电容量 (MW)", 0.0, 300.0, 100.0, 5.0)
         pv_mw = st.slider("光伏容量 (MW)", 0.0, 300.0, 80.0, 5.0)
@@ -80,12 +82,14 @@ def main() -> None:
     finance_tuple = (debt_ratio, loan_rate, loan_years) if enable_finance else None
     econ = EconomicParams(discount_rate=discount, price_export=price_export)
     with st.spinner("仿真中…"):
+        # 触发一次完整场景仿真（结果带缓存）
         result = _run(
             wind_mw, pv_mw, battery_mwh, battery_power, mean_wind, annual_load,
             discount, price_export, finance_tuple,
         )
 
     s = result.summary()
+    # ---- 核心指标卡片 ----
     c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("NPV", f"{s['npv']/1e4:,.0f} 万元")
     c2.metric("IRR", f"{s['irr']*100:.2f} %" if np.isfinite(s["irr"]) else "—")
@@ -94,6 +98,7 @@ def main() -> None:
     c5.metric("自给率", f"{s['self_sufficiency']*100:.2f} %")
 
     if enable_finance and "equity_irr" in s:
+        # 启用融资时额外展示股东口径指标
         st.subheader("融资口径（股东视角）")
         f1, f2, f3, f4 = st.columns(4)
         f1.metric("股东投入", f"{s['equity_investment']/1e4:,.0f} 万元")
@@ -117,6 +122,7 @@ def main() -> None:
         "对比窗口时长（小时）", options=[168, 336, 720, 1440, 8760], value=720,
     )
     if st.button("对比 规则 / MPC / 两阶段随机"):
+        # 取前 cmp_hours 小时作为对比窗口（全年逐时优化过慢）
         from wss_capopt.strategies import (
             MPCStrategy,
             RuleStrategy,
@@ -126,10 +132,11 @@ def main() -> None:
         from wss_capopt.uncertainty import build_scenario_set
 
         with st.spinner(f"策略对比计算中（{cmp_hours}h 窗口）…"):
-            n = min(cmp_hours, len(result.dispatch.load_mw))
+            n = min(cmp_hours, len(result.dispatch.load_mw))   # 窗口长度不越界
             w = result.dispatch.wind_mw[:n]
             p = result.dispatch.pv_mw[:n]
             ld = result.dispatch.load_mw[:n]
+            # 先按场景生成 + 缩减构造随机场景集（供两阶段随机策略）
             ss = build_scenario_set(w, p, ld, n_scenarios=40, n_reduced=5, seed=7)
             strategies = [
                 RuleStrategy(price_import=econ.price_import, price_export=econ.price_export),
@@ -165,14 +172,17 @@ def main() -> None:
     # ---- 容量扫描 ----
     scan_fine = st.checkbox("细网格（更慢：7×7 而非 5×5）", value=False, key="scan_fine")
     if st.button("运行容量扫描（风电×光伏）"):
+        # 网格规模：细网格 7×7，否则 5×5
         wind_grid = [0, 50, 100, 150, 200, 250, 300] if scan_fine else [0, 50, 100, 150, 200]
         pv_grid = [0, 40, 80, 120, 160, 200, 240] if scan_fine else [0, 40, 80, 120, 160]
         n_total = len(wind_grid) * len(pv_grid)
         prog = st.progress(0.0, text=f"扫描中…（{len(wind_grid)}×{len(pv_grid)} 网格）")
 
         def _scan_cb(done, total, _pt):
+            # 扫描进度回调：更新进度条
             prog.progress(min(done / total, 1.0), text=f"扫描中… {done}/{total}")
 
+        # 用当前算例的"单位容量曲线"在网格上扫描
         scan = capacity_scan(
             wind_grid=wind_grid,
             pv_grid=pv_grid,
@@ -209,6 +219,7 @@ def main() -> None:
         from wss_capopt.uncertainty.mc_driver import analyze_capacity_case
 
         with st.spinner(f"蒙特卡洛计算中（{mc_samples} 样本）…"):
+            # 对当前容量方案做 MC + 灵敏度
             ua = analyze_capacity_case(
                 wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh, battery_power_mw=battery_power,
                 config=RunConfig(economics=econ), mean_wind_speed=mean_wind,
@@ -219,6 +230,7 @@ def main() -> None:
 
     ua = st.session_state.get("_mc_result")
     if ua is not None:
+        # 展示分位数卡片与两张图
         mc = ua.monte_carlo
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("NPV P50", f"{mc['npv']['p50']/1e4:,.0f} 万元")
@@ -267,6 +279,7 @@ def main() -> None:
         if st.button("运行 SAM 对标"):
             import tempfile
 
+            # 把上传文件落盘到临时目录，交给 sam_compare 处理
             from wss_capopt.validation.sam_compare import (
                 compare_with_ours,
                 compare_with_ours_same_source,
@@ -280,6 +293,7 @@ def main() -> None:
                     p_in.write_bytes(sam_in_file.getvalue())
                     p_out.write_bytes(sam_out_file.getvalue())
                     p_w = p_l = None
+                    # 若上传了同源气象/负荷，一并落盘
                     if weather_file is not None:
                         p_w = td / "weather.csv"
                         p_w.write_bytes(weather_file.getvalue())

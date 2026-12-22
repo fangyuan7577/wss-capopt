@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "src"))   # 允许直接以脚本方式导入 wss_capopt
 
 from wss_capopt.config import PVSpec, TurbineSpec  # noqa: E402
 from wss_capopt.data_sources.openmeteo import (  # noqa: E402
@@ -40,13 +40,16 @@ WIND_MW, PV_MW = 100.0, 100.0
 
 def main() -> int:
     print(f"拉取 {LAT},{LON} {YEAR} 年逐时气象（首次联网，之后走缓存）...")
+    # 抓取整年真实气象（带本地缓存）
     ws = fetch_weather(LAT, LON, f"{YEAR}-01-01", f"{YEAR}-12-31")
     n = len(ws)
     print(f"  获得 {n} 小时数据，海拔 {ws.elevation_m:.0f} m")
 
+    # 由真实气象算风电、光伏逐时出力
     wind = wind_output_from_weather(ws, WIND_MW, TurbineSpec())
     pv = pv_output_from_weather(ws, PV_MW, PVSpec())
 
+    # 容量因子 = 年发电量 / (装机 × 全年小时数)
     wind_cf = float(wind.sum() / WIND_MW / n)
     pv_cf = float(pv.sum() / PV_MW / n)
     print(f"  风电 容量因子 {wind_cf:.3f}，年发电 {wind.sum():,.0f} MWh")
@@ -58,6 +61,7 @@ def main() -> int:
     days_per_month = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # 2024 闰年
     wind_monthly, pv_monthly, days_acc = [], [], 0
     for dm in days_per_month:
+        # 按月累加逐时发电量
         s, e = days_acc * 24, (days_acc + dm) * 24
         wind_monthly.append(wind[s:e].sum())
         pv_monthly.append(pv[s:e].sum())
@@ -77,6 +81,7 @@ def main() -> int:
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
+        # 指定中文字体，避免图中中文变方块
         plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
         plt.rcParams["axes.unicode_minus"] = False
 

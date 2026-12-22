@@ -34,7 +34,7 @@ def main() -> int:
         return 1
 
     if PKG_DATA.exists():
-        shutil.rmtree(PKG_DATA)
+        shutil.rmtree(PKG_DATA)   # 每次重建，保证包内数据与仓库一致
     PKG_DATA.mkdir(parents=True)
 
     copied = 0
@@ -44,7 +44,7 @@ def main() -> int:
             print(f"跳过（不存在）：{sub}")
             continue
         d = PKG_DATA / sub
-        shutil.copytree(s, d)
+        shutil.copytree(s, d)   # 递归复制该子目录
         n = len(list(d.rglob("*.*")))
         copied += n
         print(f"同步 {sub}: {n} 个文件")
