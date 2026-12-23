@@ -1,0 +1,73 @@
+# PROJECT_STATE — 项目当前状态（交接用）
+
+> 初始化于自动改进循环启动时（种子文档，由只读审计生成）。**易腐烂字段（HEAD / 用例数 / 覆盖率）每轮前重新核对。**
+> 核对命令：`git log --oneline -1`、`.venv\Scripts\python.exe -m pytest -q`、`.venv\Scripts\python.exe -m ruff check src tests`
+
+## 1. 项目定位
+
+《wss-capopt —— 风光储综合能源容量规划与运行优化》：给定风光资源与负荷，做风光储容量规划、运行调度（规则 / MPC / 两阶段随机）与经济性评估（LCOE / NPV / IRR / 回收期）。
+形态：Python 库 + CLI（8 子命令：run / scan / optimize / compare / mc / export / real / sam）+ Streamlit 看板工程原型。核心是容量-运行联合 MILP（0-1 投资 + 代表日 + CRF 年化）+ PyPSA 对标 + 内部自洽校验。
+
+## 2. 当前状态
+
+| 项 | 值 |
+|---|---|
+| 版本 | `1.0.1`（`pyproject.toml` / `__init__.__version__` / README 三处一致） |
+| 分支 | `main`（工作区应保持干净） |
+| 测试 | **163 用例（162 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
+| 覆盖率 | **约 80%**（`--cov-fail-under=75` 在 CI 强制） |
+| 代码规模 | 约 36 个源文件 / 约 5400 行有效代码；27 个 `test_*.py` + conftest |
+| 环境 | 项目内 `.venv/`（Python 3.13 + pytest 9.2.0）；命令见下 |
+| CI | 有（lint + test 3.10/3.11/3.12） |
+| 基线自检 | `pytest -q` 全绿、`ruff check src tests` 全绿、`compileall src` 通过、无 `\ufffd` |
+
+## 3. 关键口径（详见 docs/FORMULAS.md 与 README）
+
+- 单位契约：功率 MW、能量 MWh、电价 元/kWh、金额 元。
+- 折现期约定 t=1..n（历史踩坑点，改动须拍板）。
+- 已知简化：不允许亏损结转、折旧默认 20 年、股东/全投资同折现率。
+- 真实数据北京风电 CF≈0.13、光伏≈0.15、LCOE≈0.47 元/kWh（与合成数据差距大，正常但需暴露）。
+
+## 4. 目录 / 关键文件
+
+```
+src/wss_capopt/config.py            物理常量与默认经济参数 ★需授权
+src/wss_capopt/models/              wind / pv / load / storage 物理口径 ★需授权
+src/wss_capopt/economics/metrics.py LCOE/NPV/IRR/回收期（折现期约定）★需授权
+src/wss_capopt/optimization/        joint_opt.py（CRF/代表日/SOC/惩罚）、milp.py ★需授权
+src/wss_capopt/pipeline/__init__.py 端到端编排；_build_cashflow ★需授权（含 D3）
+src/wss_capopt/strategies/          规则/MPC/两阶段随机
+src/wss_capopt/dispatch/            调度
+src/wss_capopt/uncertainty/         蒙特卡洛 / 敏感性
+src/wss_capopt/validation/          PyPSA / windpowerlib / 内部自洽 / sam_compare.py（约547行）
+src/wss_capopt/viz/dashboard.py     Streamlit 看板（coverage 显示 0%）
+src/wss_capopt/cli.py               CLI 8 子命令（覆盖率约 49%）
+tests/                              27 个 test_*.py
+docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
+```
+
+## 5. 自动改进循环启动前的基线
+
+- 尚未开始自动迭代（本文件为种子文档，由审计清单生成）。
+- 已登记口径缺陷（见 NEXT_PROMPT 风险项，**须授权不得自动改**）：`pipeline/__init__.py::_build_cashflow` 的 `yearly_revenue` 恒为常数而 `annual_energy` 逐年 0.5% 衰减 → NPV 现金流与 LCOE 分母口径不一致。
+
+## 6. 功能实现程度（如实，别夸大）
+
+| 功能 | 状态 |
+|---|---|
+| 风光/负荷/储能核心模型、容量扫描 + 联合 MILP、规则/MPC/两阶段随机 | ✅ 真接入 |
+| 融资税务 / 环境收益 / 并网容量约束 / UC | ✅ 真接入（后三者可选开关） |
+| PyPSA / windpowerlib / 内部自洽 / SAM 对标 | ✅ 真能跑（SAM 仅缺实际输出 CSV） |
+| 蒙特卡洛 / 敏感性龙卷风 | ✅ 已接入（仅「固定容量+规则策略」；资源/负荷为合成数据） |
+| 储能循环成本 | ❌ 完全未实现（连参数都没有） |
+| 储能需量管理、峰谷套利 | ⚠ 只有 `peak_demand_charge()`，未接入 |
+| 风电尾流、风场聚合 | ⚠ 函数在，未接入 pipeline |
+| 负荷 CSV 导入、分时电价 | ⚠ 函数在，未接入调度 |
+
+## 7. 待办 / 可继续方向
+
+- CLI 覆盖率提升（约 49%）。
+- `battery_life_degradation` 收尾（FORMULAS L39 标「待补」、零引用、无测试；接入或删须授权）。
+- 衰减魔法数 0.005 改引用 `config` 常量（数值不变）。
+- dashboard coverage 采集修正；sam_compare.py 拆分（风险中）。
+- 储能循环成本 / 需量管理接入（需拍板）；真实数据同源 mc（新功能）。
