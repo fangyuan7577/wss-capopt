@@ -9,6 +9,11 @@
 
 ### 变更
 
+- **第 7 轮（纯测试，无语义变化）：补 `models/load.py` 未覆盖分支**：
+  `tests/test_load.py` 新增 3 用例——`TOUTariff.price_series(month_of_hour=)` 峰月份筛选
+  （非峰月全平段 / 峰月峰时段取峰价）、`load_from_csv` 正常读列与缺列 `ValueError`。
+  `models/load.py` 行覆盖 **77% → 87%**；总覆盖率 83%→84%。验证：`pytest` 214 用例
+  （213 passed + 1 skipped）、ruff 全绿、`compileall src` 通过。
 - **第 6 轮（纯测试，无语义变化）：补 `viz.charts` 未测公开函数覆盖**：
   `tests/test_charts.py` 新增 4 用例——`revenue_waterfall`（waterfall 轨迹 + 三项 measure +
   初始投资/累计净收益数值自洽）、`curtailment_profile`（bar 轨迹、`n_hours` 截断、短序列不越界）。

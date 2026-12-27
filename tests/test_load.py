@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from wss_capopt.models.load import LoadSpec, TOUTariff, generate_load_series
 
@@ -32,3 +33,33 @@ def test_tou_prices():
     prices = tou.price_series(24)
     assert prices.max() == tou.peak_price
     assert prices.min() == tou.flat_price  # 非峰时段为平价
+
+
+def test_tou_prices_month_filter():
+    """给了月份：仅峰月份 + 峰时段才取峰价，其余平段。"""
+    tou = TOUTariff()
+    month = np.full(48, 3)          # 非峰月份（3 月）
+    prices = tou.price_series(48, month_of_hour=month)
+    assert prices.max() == tou.flat_price  # 非峰月份所有时段都是平价
+    month7 = np.full(48, 7)         # 峰月份（7 月）
+    prices7 = tou.price_series(48, month_of_hour=month7)
+    assert prices7.max() == tou.peak_price
+
+
+def test_load_from_csv_reads_column(tmp_path):
+    from wss_capopt.models.load import load_from_csv
+
+    p = tmp_path / "load.csv"
+    p.write_text("timestamp,load_mw\n2024-01-01 00:00,10\n2024-01-01 01:00,20\n", encoding="utf-8")
+    s = load_from_csv(p)
+    assert len(s) == 2
+    assert np.allclose(s.values_mw, [10.0, 20.0])
+
+
+def test_load_from_csv_missing_column_raises(tmp_path):
+    from wss_capopt.models.load import load_from_csv
+
+    p = tmp_path / "load.csv"
+    p.write_text("timestamp,other\n2024-01-01 00:00,10\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="load_mw"):
+        load_from_csv(p)
