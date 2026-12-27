@@ -9,11 +9,33 @@ CI 的 `pip install -e ".[full,dev]"` 不会安装它 → Run tests 收集期 Im
 
 本文件守护：
   1. vendor 副本存在且可导入；
-  2. vendor 副本与外部 powerpath_core（若已安装）逐值等价；
-  3. `metrics` 的公开函数在两种来源下数值一致（只测纯数值，不依赖求解器）。
+  2. vendor 副本与 `VENDORED.sha256` 清单逐字节一致（防漂移）；
+  3. vendor 副本与外部 powerpath_core（若已安装）逐值等价；
+  4. `metrics` 的公开函数在两种来源下数值一致（只测纯数值，不依赖求解器）。
 """
+import hashlib
+from pathlib import Path
+
 import numpy as np
 import pytest
+
+VENDOR_DIR = Path(__file__).resolve().parents[1] / "src" / "wss_capopt" / "_vendor" / "powerpath_core"
+MANIFEST = VENDOR_DIR / "VENDORED.sha256"
+
+
+def test_vendor_bytes_identical_to_manifest():
+    """vendor 的 4 个文件与 VENDORED.sha256 清单逐字节一致。"""
+    assert MANIFEST.exists(), "缺少 VENDORED.sha256（由 powerpath-core scripts/sync_vendor.py 生成）"
+    expected = {}
+    for line in MANIFEST.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            h, name = line.split()
+            expected[name] = h
+
+    assert set(expected) == {"finance.py", "units.py", "__init__.py", "LICENSE"}
+    for name, want in expected.items():
+        got = hashlib.sha256((VENDOR_DIR / name).read_bytes()).hexdigest()
+        assert got == want, f"{name} 与清单不一致（vendor 被改动？请从 powerpath-core 重新同步）"
 
 
 def test_vendor_copy_is_importable():
