@@ -36,7 +36,7 @@
 | 公式 | 源码 | 测试 |
 |---|---|---|
 | SOC 演进 + 效率 | `models/storage.py::BatterySimulator.step` | `test_storage_dispatch.py` |
-| 循环寿命折算 | `models/storage.py::battery_life_degradation` | 待补 |
+| 循环寿命折算 | `models/storage.py::battery_life_degradation` | `test_storage_life.py`（库里有、未接入主流程） |
 
 ## 经济
 

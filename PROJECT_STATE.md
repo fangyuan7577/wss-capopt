@@ -14,7 +14,7 @@
 |---|---|
 | 版本 | `1.0.1`（`pyproject.toml` / `__init__.__version__` / README 三处一致） |
 | 分支 | `main`（工作区应保持干净） |
-| 测试 | **176 用例（175 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
+| 测试 | **183 用例（182 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
 | 覆盖率 | **约 80%**（`--cov-fail-under=75` 在 CI 强制；`cli.py` 行覆盖 59%→68%） |
 | 代码规模 | 约 36 个源文件 / 约 5400 行有效代码；27 个 `test_*.py` + conftest |
 | 环境 | 项目内 `.venv/`（Python 3.13 + pytest 9.2.0）；命令见下 |
@@ -51,6 +51,10 @@ docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
 - 第 1 轮（2026-12-27）：**补 CLI 参数解析与摘要纯函数覆盖**——`tests/test_cli.py` 新增 13 用例
   （8 子命令参数解析 + 错误分支 + `_float_list`/`_pretty_summary`/`_pretty_mc`），不触发求解器；
   `cli.py` 行覆盖 59%→68%，测试 163→176（175 passed + 1 skipped）。纯测试，无语义变化。
+- 第 2 轮（2026-12-27）：**`battery_life_degradation` 补测试 + FORMULAS 追溯**——新增
+  `tests/test_storage_life.py` 7 用例（线性/零循环/5% 封顶/不除零/单调/值域）；FORMULAS 储能表
+  「循环寿命折算」测试列由「待补」指向真实用例，并注明「库里有、未接入主流程」。测试 176→183。
+  纯测试/文档，未改 `models/storage.py` 实现（接入/删除仍待用户拍板）。
 - 已登记口径缺陷（**须授权不得自动改**）：`pipeline/__init__.py::_build_cashflow` 的 `yearly_revenue`
   恒为常数而 `annual_energy` 逐年 0.5% 衰减 → NPV 现金流与 LCOE 分母口径不一致。
 
@@ -70,7 +74,7 @@ docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
 ## 7. 待办 / 可继续方向
 
 - CLI 覆盖率提升（约 49%）。
-- `battery_life_degradation` 收尾（FORMULAS L39 标「待补」、零引用、无测试；接入或删须授权）。
+- `battery_life_degradation`：已补测试与 FORMULAS 追溯（第 2 轮）；**接入主流程 / 删除仍待用户拍板**。
 - 衰减魔法数 0.005 改引用 `config` 常量（数值不变）。
 - dashboard coverage 采集修正；sam_compare.py 拆分（风险中）。
 - 储能循环成本 / 需量管理接入（需拍板）；真实数据同源 mc（新功能）。

@@ -9,6 +9,12 @@
 
 ### 变更
 
+- **`battery_life_degradation` 补测试 + FORMULAS 追溯（第 2 轮改进包，纯测试/文档，不改实现）**：
+  新增 `tests/test_storage_life.py` 7 个用例，覆盖 `models/storage.py::battery_life_degradation` 的
+  线性折算、零循环、5% 封顶、`cycle_life<=0` 不除零（含负值）、单调性、值域 [0,0.05]。
+  `docs/FORMULAS.md` 储能表「循环寿命折算」测试列由「待补」改为指向真实用例，并注明「库里有、未接入主流程」
+  （**接入/删除的决定仍待用户拍板，本轮不动实现**）。验证：`pytest` 183 用例（182 passed + 1 skipped）、
+  `ruff check src tests` 全绿、`compileall src` 通过。
 - **CLI 参数解析与摘要纯函数覆盖（第 1 轮改进包，纯测试，无语义变化）**：`tests/test_cli.py` 新增
   13 个用例，覆盖 `build_parser()` 8 个子命令（run / scan / optimize / compare / export / mc / real / sam）
   的参数解析、错误分支（缺子命令、未知子命令、sam 缺必填项 → `SystemExit`），以及 `_float_list` /
