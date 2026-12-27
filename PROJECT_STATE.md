@@ -14,7 +14,7 @@
 |---|---|
 | 版本 | `1.0.1`（`pyproject.toml` / `__init__.__version__` / README 三处一致） |
 | 分支 | `main`（工作区应保持干净） |
-| 测试 | **183 用例（182 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
+| 测试 | **196 用例（195 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
 | 覆盖率 | **约 80%**（`--cov-fail-under=75` 在 CI 强制；`cli.py` 行覆盖 59%→68%） |
 | 代码规模 | 约 36 个源文件 / 约 5400 行有效代码；27 个 `test_*.py` + conftest |
 | 环境 | 项目内 `.venv/`（Python 3.13 + pytest 9.2.0）；命令见下 |
@@ -55,6 +55,11 @@ docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
   `tests/test_storage_life.py` 7 用例（线性/零循环/5% 封顶/不除零/单调/值域）；FORMULAS 储能表
   「循环寿命折算」测试列由「待补」指向真实用例，并注明「库里有、未接入主流程」。测试 176→183。
   纯测试/文档，未改 `models/storage.py` 实现（接入/删除仍待用户拍板）。
+- 第 3 轮（2026-12-27）：**尾流模型 + 需量电费补测试**——新增 `tests/test_wake_and_demand.py` 13 用例，
+  覆盖 `wake_deficit_gaussian` / `farm_wind_speeds` / `peak_demand_charge`；FORMULAS 补 3 行追溯
+  （均注明「未接入主流程」）。测试 183→196。纯测试/文档，未改实现。
+  ⚠ **待拍板缺陷**：`wake_deficit_gaussian` 近场（x≈0）未归一化钳位，形心亏损可 >1（x=150m,r=0 得 1.1056）；
+  函数未接入主流程，测试仅对 x≥1D 有效域设不变量，修（钳位 <1）属 `models/wind.py` 需授权改动。
 - 已登记口径缺陷（**须授权不得自动改**）：`pipeline/__init__.py::_build_cashflow` 的 `yearly_revenue`
   恒为常数而 `annual_energy` 逐年 0.5% 衰减 → NPV 现金流与 LCOE 分母口径不一致。
 
@@ -67,14 +72,15 @@ docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
 | PyPSA / windpowerlib / 内部自洽 / SAM 对标 | ✅ 真能跑（SAM 仅缺实际输出 CSV） |
 | 蒙特卡洛 / 敏感性龙卷风 | ✅ 已接入（仅「固定容量+规则策略」；资源/负荷为合成数据） |
 | 储能循环成本 | ❌ 完全未实现（连参数都没有） |
-| 储能需量管理、峰谷套利 | ⚠ 只有 `peak_demand_charge()`，未接入 |
-| 风电尾流、风场聚合 | ⚠ 函数在，未接入 pipeline |
+| 储能需量管理、峰谷套利 | ⚠ 只有 `peak_demand_charge()`（已补测试），未接入 |
+| 风电尾流、风场聚合 | ⚠ `wake_deficit_*`/`farm_wind_speeds` 函数在（已补测试），未接入 pipeline |
 | 负荷 CSV 导入、分时电价 | ⚠ 函数在，未接入调度 |
 
 ## 7. 待办 / 可继续方向
 
-- CLI 覆盖率提升（约 49%）。
+- CLI 覆盖率提升（第 1 轮已 59%→68%，仍可继续加 scan/optimize 低算例冒烟）。
 - `battery_life_degradation`：已补测试与 FORMULAS 追溯（第 2 轮）；**接入主流程 / 删除仍待用户拍板**。
-- 衰减魔法数 0.005 改引用 `config` 常量（数值不变）。
+- 尾流/需量：已补测试与 FORMULAS 追溯（第 3 轮）；接入 pipeline 或修近场钳位均需授权。
+- 衰减魔法数 0.005 改引用 `config` 常量（数值不变，但触 `config.py` 需先问）。
 - dashboard coverage 采集修正；sam_compare.py 拆分（风险中）。
 - 储能循环成本 / 需量管理接入（需拍板）；真实数据同源 mc（新功能）。

@@ -12,7 +12,9 @@
 | 空气密度 ρ=p/(R·T) | `models/wind.py::air_density` | `test_wind.py::test_air_density_standard` |
 | 功率曲线三段式 | `models/wind.py::PowerCurve.power` | `test_wind.py::test_power_curve_regions` |
 | 密度修正后钳到额定功率（不超额定） | `models/wind.py::wind_power_output` | `test_data_sources.py::test_wind_output_not_exceed_capacity` |
-| Jensen 尾流亏损 | `models/wind.py::wake_deficit_jensen` | `test_wind.py::test_wake_deficit_decreases_with_distance` |
+| Jensen 尾流亏损 | `models/wind.py::wake_deficit_jensen` | `test_wind.py::test_wake_deficit_decreases_with_distance`、`test_wake_and_demand.py` |
+| 简化 Gaussian 尾流亏损 | `models/wind.py::wake_deficit_gaussian` | `test_wake_and_demand.py`（未接入主流程；近场 x≈0 未钳位） |
+| 多机尾流叠加 (1-Π(1-d)) | `models/wind.py::farm_wind_speeds` | `test_wake_and_demand.py`（未接入主流程） |
 
 ## 真实气象（Open-Meteo）
 
@@ -37,6 +39,7 @@
 |---|---|---|
 | SOC 演进 + 效率 | `models/storage.py::BatterySimulator.step` | `test_storage_dispatch.py` |
 | 循环寿命折算 | `models/storage.py::battery_life_degradation` | `test_storage_life.py`（库里有、未接入主流程） |
+| 需量电费 = 峰值 × 单价 | `models/storage.py::peak_demand_charge` | `test_wake_and_demand.py`（未接入主流程） |
 
 ## 经济
 

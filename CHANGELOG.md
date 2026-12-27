@@ -9,6 +9,15 @@
 
 ### 变更
 
+- **尾流模型与需量电费补测试 + FORMULAS 追溯（第 3 轮改进包，纯测试/文档，不改实现）**：
+  新增 `tests/test_wake_and_demand.py` 13 个用例，覆盖 `models/wind.py::wake_deficit_gaussian`
+  （随下游/径向距离递减、有效域值域）、`farm_wind_speeds`（单机=自由流、双模型不越自由流、
+  顺风排列产生亏损、shape）、`models/storage.py::peak_demand_charge`（峰值×单价、空输入、零单价）。
+  `docs/FORMULAS.md` 增补 Gaussian 尾流 / 多机叠加 / 需量电费三行追溯（均注明「未接入主流程」）。
+  验证：`pytest` 196 用例（195 passed + 1 skipped）、`ruff check src tests` 全绿、`compileall src` 通过。
+  > ⚠ 测试中发现（**未改，已登记待拍板**）：`wake_deficit_gaussian` 在近场（x≈0）未做归一化钳位，
+  > 形心亏损可达 >1（如 x=150m,r=0 得 1.1056）。该函数未接入主流程，测试仅对 x≥1D 的有效域设不变量；
+  > 若要修（钳位到 <1）属 `models/wind.py` 需授权改动，待用户决定。
 - **`battery_life_degradation` 补测试 + FORMULAS 追溯（第 2 轮改进包，纯测试/文档，不改实现）**：
   新增 `tests/test_storage_life.py` 7 个用例，覆盖 `models/storage.py::battery_life_degradation` 的
   线性折算、零循环、5% 封顶、`cycle_life<=0` 不除零（含负值）、单调性、值域 [0,0.05]。
