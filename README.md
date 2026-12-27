@@ -1,5 +1,7 @@
 # PowerPath Plan · 风光储综合能源容量规划与运行优化
 
+> 🧭 PowerPath 家族导航见 [powerpath-core/docs/FAMILY.md](https://github.com/fangyuan7577/powerpath-core/blob/main/docs/FAMILY.md)。
+
 > 一个 Python 工程原型：给定风光资源与负荷，做风光储容量规划、运行调度与经济性评估。
 > 覆盖物理建模、容量-运行联合优化（MILP）、运行策略对比，以及与 PyPSA 的对标验证。
 
