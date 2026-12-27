@@ -11,10 +11,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from powerpath_core import discounted_payback as _core_discounted_payback
-from powerpath_core import lcoe as _core_lcoe
-from powerpath_core import npv as _core_npv
-from powerpath_core import payback as _core_payback
+
+try:  # 优先用共享内核（本地 editable 安装的 powerpath-core）
+    from powerpath_core import discounted_payback as _core_discounted_payback
+    from powerpath_core import lcoe as _core_lcoe
+    from powerpath_core import npv as _core_npv
+    from powerpath_core import payback as _core_payback
+except ImportError:  # CI / 未安装本地 editable → 回退随包 vendor 副本（同一份 0.1.0 内核）
+    from .._vendor.powerpath_core import discounted_payback as _core_discounted_payback
+    from .._vendor.powerpath_core import lcoe as _core_lcoe
+    from .._vendor.powerpath_core import npv as _core_npv
+    from .._vendor.powerpath_core import payback as _core_payback
 
 
 @dataclass

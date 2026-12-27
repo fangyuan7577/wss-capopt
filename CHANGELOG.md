@@ -7,7 +7,15 @@
 
 ## [Unreleased]
 
-（暂无）
+### 修复
+
+- **CI 收集期 ImportError：powerpath-core 未声明为依赖、CI 未安装**（v1.1.0 推后 CI 红）：
+  `074e040` 让 `economics/metrics.py` 顶层 `from powerpath_core import ...`，但 powerpath-core
+  是工作区本地 editable 包（不在 PyPI、不在 GitHub），`pyproject.toml` 没声明、CI 不安装。
+  修法：把 powerpath-core 0.1.0 的纯财务内核 **vendor** 进 `src/wss_capopt/_vendor/powerpath_core/`
+  （含 MIT LICENSE 与 VENDORED.md 说明），`metrics.py` 优先用外部 `powerpath_core`，
+  `ImportError` 时回退到随包副本；新增 `tests/test_vendor_core.py` 3 用例守护两份逐值等价。
+  测试 214→217，ruff/compileall 全绿。
 
 ---
 

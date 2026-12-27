@@ -14,7 +14,7 @@
 |---|---|
 | 版本 | `1.1.0`（`pyproject.toml` / `__init__.__version__` / README 三处一致） |
 | 分支 | `main`（工作区应保持干净） |
-| 测试 | **214 用例（213 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
+| 测试 | **217 用例（216 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
 | 覆盖率 | **约 84%**（`--cov-fail-under=75` 在 CI 强制；`cli.py` 79%、`charts.py` 100%、`load.py` 87%） |
 | 代码规模 | 约 36 个源文件 / 约 5400 行有效代码；27 个 `test_*.py` + conftest |
 | 环境 | 项目内 `.venv/`（Python 3.13 + pytest 9.2.0）；命令见下 |
@@ -77,6 +77,10 @@ docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
 - 第 7 轮（2026-12-27）：**补 `models/load.py` 未覆盖分支**——`tests/test_load.py` 增 3 用例
   （`TOUTariff.price_series` 月份筛选、`load_from_csv` 正常/缺列报错）；`models/load.py` 行覆盖
   **77%→87%**；总覆盖率 83%→84%；测试 211→214。纯测试，无语义变化。
+- 第 8 轮（2026-12-27，CI 修复）：**vendor powerpath-core 修 CI ImportError**——`074e040` 让
+  `economics/metrics.py` 顶层 import 本地包 `powerpath_core`，但该包不在 PyPI、`pyproject.toml` 未声明、
+  CI 不安装 → test (3.11) Run tests exit 2。修法：vendor `_vendor/powerpath_core`（MIT），
+  metrics 优先外部、缺失回退；新增 `tests/test_vendor_core.py` 3 用例。测试 214→217。
 - 已登记口径缺陷（**须授权不得自动改**）：`pipeline/__init__.py::_build_cashflow` 的 `yearly_revenue`
   恒为常数而 `annual_energy` 逐年 0.5% 衰减 → NPV 现金流与 LCOE 分母口径不一致。
 
