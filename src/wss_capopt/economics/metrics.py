@@ -11,6 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from powerpath_core import discounted_payback as _core_discounted_payback
+from powerpath_core import lcoe as _core_lcoe
+from powerpath_core import npv as _core_npv
+from powerpath_core import payback as _core_payback
 
 
 @dataclass
@@ -28,10 +32,8 @@ class CashFlowResult:
 
 
 def _npv(cashflows: np.ndarray, rate: float) -> float:
-    """NPV，cashflows[0] 为 year0（负=投资）。"""
-    t = np.arange(len(cashflows))                       # 年序号 0..n
-    # 逐期折现后求和
-    return float(np.sum(cashflows / (1.0 + rate) ** t))
+    """NPV，cashflows[0] 为 year0（负=投资）。委托 powerpath-core 内核。"""
+    return _core_npv(np.asarray(cashflows, dtype=float).tolist(), rate)
 
 
 def irr(cashflows: np.ndarray, lo: float = -0.99, hi: float = 5.0, tol: float = 1e-8) -> float:
@@ -58,32 +60,13 @@ def irr(cashflows: np.ndarray, lo: float = -0.99, hi: float = 5.0, tol: float = 
 
 
 def payback_period(cashflows: np.ndarray) -> float:
-    """静态回收期（年，含首年投资）：累计现金流转正的年数（线性插值）。"""
-    cf = np.asarray(cashflows, dtype=float)
-    cumulative = np.cumsum(cf)                         # 累计净现金流
-    if cumulative[-1] < 0:
-        return float("inf")                            # 期内未回本
-    for i in range(1, len(cumulative)):
-        # 找到累计值由负转正的年份，线性插值得到小数年
-        if cumulative[i] >= 0 and cumulative[i - 1] < 0:
-            frac = -cumulative[i - 1] / (cumulative[i] - cumulative[i - 1])
-            return (i - 1) + frac
-    return 0.0
+    """静态回收期（年，含首年投资）。委托 powerpath-core 内核（未回本返回 inf）。"""
+    return _core_payback(np.asarray(cashflows, dtype=float).tolist())
 
 
 def discounted_payback_period(cashflows: np.ndarray, rate: float) -> float:
-    cf = np.asarray(cashflows, dtype=float)
-    t = np.arange(len(cf))
-    discounted = cf / (1.0 + rate) ** t                # 各期折现现金流
-    cumulative = np.cumsum(discounted)                 # 累计折现现金流
-    if cumulative[-1] < 0:
-        return float("inf")
-    for i in range(1, len(cumulative)):
-        # 累计折现值由负转正的年份，线性插值
-        if cumulative[i] >= 0 and cumulative[i - 1] < 0:
-            frac = -cumulative[i - 1] / (cumulative[i] - cumulative[i - 1])
-            return (i - 1) + frac
-    return 0.0
+    """动态（折现）回收期。委托 powerpath-core 内核（未回本返回 inf）。"""
+    return _core_discounted_payback(np.asarray(cashflows, dtype=float).tolist(), rate)
 
 
 def lcoe(
@@ -104,16 +87,10 @@ def lcoe(
     这样当电价恰好等于 LCOE 时，NPV 必然为 0、IRR 等于折现率，
     三个指标口径自洽（见 validation/self_check.py）。
     """
-    years = np.arange(1, life_years + 1)          # t = 1..n，与现金流口径一致
     opex = np.broadcast_to(np.asarray(annual_opex, dtype=float), (life_years,)).copy()
-    energy = np.broadcast_to(np.asarray(annual_energy_mwh, dtype=float), (life_years,)).copy()
-    disc = (1.0 + discount_rate) ** years          # 各年折现因子
-
-    discounted_cost = capex + np.sum(opex / disc)   # 投资不折现 + 运维折现求和
-    discounted_energy = np.sum(energy * 1e3 / disc)  # MWh -> kWh
-    if discounted_energy <= 0:
-        return float("inf")                         # 无发电量，LCOE 无定义
-    return float(discounted_cost / discounted_energy)
+    energy_mwh = np.broadcast_to(np.asarray(annual_energy_mwh, dtype=float), (life_years,)).copy()
+    energy_kwh = energy_mwh * 1e3                   # MWh -> kWh（单位换算在适配层做）
+    return _core_lcoe(capex, opex.tolist(), energy_kwh.tolist(), discount_rate)
 
 
 def compute_cashflow(

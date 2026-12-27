@@ -63,26 +63,30 @@ python -m venv .venv
 .venv\Scripts\activate          # Windows
 # source .venv/bin/activate     # Linux/macOS
 
-# 2) 安装（核心 / 完整优化 / 可视化 / 开发）
+# 2) 先安装本地依赖 powerpath-core（共享财务口径内核，不在 PyPI）
+#    它与本仓库同级：<工作区>/powerpath-core
+pip install -e ../powerpath-core
+
+# 3) 安装（核心 / 完整优化 / 可视化 / 开发）
 pip install -e ".[full,viz,dev]"
 
-# 3) 跑一个容量方案
+# 4) 跑一个容量方案
 python -m wss_capopt.cli run --wind 100 --pv 80 --battery 100 --power 50
 
-# 4) 容量扫描（规则策略下的网格最优）
+# 5) 容量扫描（规则策略下的网格最优）
 python -m wss_capopt.cli scan --wind 0,50,100,150 --pv 0,40,80,120 --battery 0,100,200
 
-# 5) 容量-运行联合优化（MILP，真 0-1 投资决策 + 代表日 + CRF 年化）
+# 6) 容量-运行联合优化（MILP，真 0-1 投资决策 + 代表日 + CRF 年化）
 python -m wss_capopt.cli optimize --wind 0,50,100,150,200 --pv 0,40,80,120,160 \
     --battery 0,50,100,200 --export-limit 80 --load 300000
 
-# 6) 策略对比（规则 / MPC，输出各策略收益与自给率）
+# 7) 策略对比（规则 / MPC，输出各策略收益与自给率）
 python -m wss_capopt.cli compare --wind 100 --pv 80 --battery 100 --power 50 --strategies rule,mpc
 
-# 7) 导出逐时调度结果到 CSV
+# 8) 导出逐时调度结果到 CSV
 python -m wss_capopt.cli export --wind 100 --pv 80 --battery 100 --power 50 -o dispatch.csv
 
-# 8) 不确定性分析（蒙特卡洛 NPV/IRR 分位数 + 灵敏度龙卷风）
+# 9) 不确定性分析（蒙特卡洛 NPV/IRR 分位数 + 灵敏度龙卷风）
 python -m wss_capopt.cli mc --wind 100 --pv 80 --battery 100 --power 50 --samples 200
 
 # 9) 启动交互看板
