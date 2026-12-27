@@ -14,8 +14,8 @@
 |---|---|
 | 版本 | `1.0.1`（`pyproject.toml` / `__init__.__version__` / README 三处一致） |
 | 分支 | `main`（工作区应保持干净） |
-| 测试 | **208 用例（207 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
-| 覆盖率 | **约 80%**（`--cov-fail-under=75` 在 CI 强制；`cli.py` 行覆盖 59%→68%） |
+| 测试 | **211 用例（210 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
+| 覆盖率 | **约 83%**（`--cov-fail-under=75` 在 CI 强制；`cli.py` 79%、`viz/charts.py` 100%） |
 | 代码规模 | 约 36 个源文件 / 约 5400 行有效代码；27 个 `test_*.py` + conftest |
 | 环境 | 项目内 `.venv/`（Python 3.13 + pytest 9.2.0）；命令见下 |
 | CI | 有（lint + test 3.10/3.11/3.12） |
@@ -71,6 +71,9 @@ docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
 - 第 5 轮（2026-12-27）：**补 `cmd_scan` 端到端冒烟 + CLI 进度回调覆盖**——`tests/test_cli.py` 增 4 用例
   （极小网格 scan JSON、两个进度回调 tty/非 tty 分支）；`cli.py` 行覆盖 **68%→79%**；测试 204→208。
   纯测试，无语义变化。
+- 第 6 轮（2026-12-27）：**补 `viz.charts` 未测公开函数**——`tests/test_charts.py` 增 4 用例
+  （`revenue_waterfall`、`curtailment_profile` 截断/短序列）；`viz/charts.py` 行覆盖 **78%→100%**；
+  总覆盖率 82%→83%；测试 208→211。纯测试，无语义变化。
 - 已登记口径缺陷（**须授权不得自动改**）：`pipeline/__init__.py::_build_cashflow` 的 `yearly_revenue`
   恒为常数而 `annual_energy` 逐年 0.5% 衰减 → NPV 现金流与 LCOE 分母口径不一致。
 

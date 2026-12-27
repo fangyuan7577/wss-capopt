@@ -9,6 +9,11 @@
 
 ### 变更
 
+- **第 6 轮（纯测试，无语义变化）：补 `viz.charts` 未测公开函数覆盖**：
+  `tests/test_charts.py` 新增 4 用例——`revenue_waterfall`（waterfall 轨迹 + 三项 measure +
+  初始投资/累计净收益数值自洽）、`curtailment_profile`（bar 轨迹、`n_hours` 截断、短序列不越界）。
+  `viz/charts.py` 行覆盖 **78% → 100%**；总覆盖率 82%→83%。验证：`pytest` 211 用例
+  （210 passed + 1 skipped）、ruff 全绿、`compileall src` 通过。
 - **第 5 轮（纯测试，无语义变化）：补 `cmd_scan` 端到端 + CLI 进度回调覆盖**：
   `tests/test_cli.py` 新增 4 用例——`cmd_scan` 极小网格（wind 0/10、pv 0、battery 0）端到端输出
   `CapacityPoint` JSON（不涉 MILP）；`_make_scan_progress` / `_make_strategy_progress` 的 tty 分支
