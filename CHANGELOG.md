@@ -9,6 +9,11 @@
 
 ### 变更
 
+- **第 5 轮（纯测试，无语义变化）：补 `cmd_scan` 端到端 + CLI 进度回调覆盖**：
+  `tests/test_cli.py` 新增 4 用例——`cmd_scan` 极小网格（wind 0/10、pv 0、battery 0）端到端输出
+  `CapacityPoint` JSON（不涉 MILP）；`_make_scan_progress` / `_make_strategy_progress` 的 tty 分支
+  写入与非 tty 静默分支。`cli.py` 行覆盖 **68% → 79%**（+11pp，超 75% 目标）。
+  验证：`pytest` 208 用例（207 passed + 1 skipped）、ruff 全绿、`compileall src` 通过。
 - **第 4 轮（经用户授权改动需授权清单文件）：尾流缺陷修复 + 三个「库里有、未接入」函数接入主流程**
   - **修复 `models/wind.py::wake_deficit_gaussian` 近场亏损 >1**：钳位到 `[0, 1)`（`_WAKE_DEFICIT_MAX`），
     修复 x=150m,r=0 得 1.1056 物理不可能值；`tests/test_wake_and_demand.py` 增补近场钳位用例。

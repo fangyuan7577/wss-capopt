@@ -14,7 +14,7 @@
 |---|---|
 | 版本 | `1.0.1`（`pyproject.toml` / `__init__.__version__` / README 三处一致） |
 | 分支 | `main`（工作区应保持干净） |
-| 测试 | **204 用例（203 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
+| 测试 | **208 用例（207 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
 | 覆盖率 | **约 80%**（`--cov-fail-under=75` 在 CI 强制；`cli.py` 行覆盖 59%→68%） |
 | 代码规模 | 约 36 个源文件 / 约 5400 行有效代码；27 个 `test_*.py` + conftest |
 | 环境 | 项目内 `.venv/`（Python 3.13 + pytest 9.2.0）；命令见下 |
@@ -68,6 +68,9 @@ docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
   - 改动：`config.py`、`models/wind.py`、`pipeline/__init__.py`（含 `_build_cashflow`）、`pipeline/real.py`、
     `optimization/capacity_scan.py`、`viz/dashboard.py`、`models/storage.py`（docstring）；新增 `tests/test_pipeline_integration.py`。
   - 测试 196→204（新增 `tests/test_pipeline_integration.py` 7 用例 + `test_wake_and_demand.py` 1 近场钳位用例）。
+- 第 5 轮（2026-12-27）：**补 `cmd_scan` 端到端冒烟 + CLI 进度回调覆盖**——`tests/test_cli.py` 增 4 用例
+  （极小网格 scan JSON、两个进度回调 tty/非 tty 分支）；`cli.py` 行覆盖 **68%→79%**；测试 204→208。
+  纯测试，无语义变化。
 - 已登记口径缺陷（**须授权不得自动改**）：`pipeline/__init__.py::_build_cashflow` 的 `yearly_revenue`
   恒为常数而 `annual_energy` 逐年 0.5% 衰减 → NPV 现金流与 LCOE 分母口径不一致。
 

@@ -181,3 +181,90 @@ def test_pretty_mc_renders_distribution_and_tornado():
 def test_main_rejects_unknown_subcommand():
     with pytest.raises(SystemExit):
         main(["nope"])
+
+
+def test_cli_scan_outputs_best_capacity_json(capsys):
+    """cmd_scan 端到端冒烟：极小网格跑通容量扫描并输出最优方案 JSON。
+
+    用 2×1×1 网格（wind 0/10、pv 0、battery 0）避开 MILP/求解器，秒级完成。
+    """
+    rc = main(["scan", "--wind", "0,10", "--pv", "0", "--battery", "0",
+               "--mean-wind", "7.5", "--load", "5000"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    # 最优方案是 CapacityPoint 的字段集合
+    for k in ("wind_mw", "pv_mw", "battery_mwh", "npv", "irr", "lcoe"):
+        assert k in out
+    # 网格里应取 NPV 最优的 10 MW 风电方案
+    assert out["wind_mw"] in (0.0, 10.0)
+    assert out["wind_mw"] == 10.0
+
+
+class _FakeTTY:
+    """带 isatty()=True 的假 stderr，用来覆盖进度回调的 tty 分支。"""
+
+    def __init__(self):
+        self.buf = []
+
+    def isatty(self):
+        return True
+
+    def write(self, s):
+        self.buf.append(s)
+
+    def flush(self):
+        pass
+
+    def getvalue(self):
+        return "".join(self.buf)
+
+
+def test_scan_progress_callback_tty_writes(monkeypatch):
+    from wss_capopt import cli
+
+    fake = _FakeTTY()
+    monkeypatch.setattr(cli.sys, "stderr", fake)
+    cb = cli._make_scan_progress("容量扫描")
+    cb(1, 2, None)
+    cb(2, 2, None)
+    text = fake.getvalue()
+    assert "容量扫描 1/2" in text
+    assert text.rstrip().endswith("...") or text.endswith("\n")
+    assert "\n" in text  # 完成时换行
+
+
+def test_strategy_progress_callback_tty_writes(monkeypatch):
+    from wss_capopt import cli
+
+    fake = _FakeTTY()
+    monkeypatch.setattr(cli.sys, "stderr", fake)
+    cb = cli._make_strategy_progress(["rule", "mpc"])
+    cb()
+    cb()
+    text = fake.getvalue()
+    assert "策略对比 1/2" in text and "rule" in text
+    assert "策略对比 2/2" in text and "mpc" in text
+    assert "\n" in text
+
+
+def test_progress_callbacks_silent_when_not_tty(monkeypatch):
+    from wss_capopt import cli
+
+    class _NoTTY:
+        def __init__(self):
+            self.buf = []
+
+        def isatty(self):
+            return False
+
+        def write(self, s):
+            self.buf.append(s)
+
+        def flush(self):
+            pass
+
+    fake = _NoTTY()
+    monkeypatch.setattr(cli.sys, "stderr", fake)
+    cli._make_scan_progress()(1, 2, None)
+    cli._make_strategy_progress(["rule"])()
+    assert "".join(fake.buf) == ""  # 非 tty 静默，不污染机器契约
