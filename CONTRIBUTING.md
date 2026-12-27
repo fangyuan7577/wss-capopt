@@ -11,7 +11,7 @@ python -m venv .venv
 .venv\Scripts\activate            # Windows；Linux/macOS: source .venv/bin/activate
 
 # 安装共享内核 powerpath-core（不在 PyPI，用 git 安装或本地 editable）
-pip install "powerpath-core @ git+https://github.com/fangyuan7577/powerpath-core@v0.1.0"
+pip install "powerpath-core @ git+https://github.com/fangyuan7577/powerpath-core@v0.2.0"
 # 本地开发时可改用：pip install -e ../powerpath-core
 
 # 安装（核心 / 完整优化 / 可视化 / 开发）
