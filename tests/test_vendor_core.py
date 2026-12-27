@@ -4,7 +4,7 @@
 但 powerpath-core 只是工作区本地 editable 包（不在 PyPI、不在 GitHub），
 CI 的 `pip install -e ".[full,dev]"` 不会安装它 → Run tests 收集期 ImportError。
 
-修法：把 powerpath-core 0.1.0 的纯财务内核 vendor 进 `wss_capopt/_vendor/powerpath_core`，
+修法：把 powerpath-core 0.2.0 的纯财务内核 vendor 进 `wss_capopt/_vendor/powerpath_core`，
 `metrics.py` 优先外部包、缺失时回退到随包副本。
 
 本文件守护：
@@ -34,14 +34,17 @@ def test_vendor_bytes_identical_to_manifest():
 
     assert set(expected) == {"finance.py", "units.py", "__init__.py", "LICENSE"}
     for name, want in expected.items():
-        got = hashlib.sha256((VENDOR_DIR / name).read_bytes()).hexdigest()
+        # 与 sync_vendor.py 的 sha256 口径一致：CRLF 归一化为 LF 再算 hash
+        got = hashlib.sha256(
+            (VENDOR_DIR / name).read_bytes().replace(b"\r\n", b"\n")
+        ).hexdigest()
         assert got == want, f"{name} 与清单不一致（vendor 被改动？请从 powerpath-core 重新同步）"
 
 
 def test_vendor_copy_is_importable():
     from wss_capopt._vendor import powerpath_core as v
 
-    assert v.__version__ == "0.1.0"
+    assert v.__version__ == "0.2.0"
     # 纯原语冒烟
     assert v.npv([-100.0, 60.0, 60.0], 0.1) == pytest.approx(4.132231404958667)
     assert v.payback([-100.0, 60.0, 60.0]) == pytest.approx(1.6666666, rel=1e-5)

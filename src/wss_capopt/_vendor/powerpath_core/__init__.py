@@ -26,7 +26,7 @@ from .finance import (
 )
 from .units import kw_to_mw, kwh_to_mwh, mw_to_kw, mwh_to_kwh
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "npv",
