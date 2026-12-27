@@ -14,8 +14,8 @@
 |---|---|
 | 版本 | `1.0.1`（`pyproject.toml` / `__init__.__version__` / README 三处一致） |
 | 分支 | `main`（工作区应保持干净） |
-| 测试 | **163 用例（162 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
-| 覆盖率 | **约 80%**（`--cov-fail-under=75` 在 CI 强制） |
+| 测试 | **176 用例（175 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
+| 覆盖率 | **约 80%**（`--cov-fail-under=75` 在 CI 强制；`cli.py` 行覆盖 59%→68%） |
 | 代码规模 | 约 36 个源文件 / 约 5400 行有效代码；27 个 `test_*.py` + conftest |
 | 环境 | 项目内 `.venv/`（Python 3.13 + pytest 9.2.0）；命令见下 |
 | CI | 有（lint + test 3.10/3.11/3.12） |
@@ -46,10 +46,13 @@ tests/                              27 个 test_*.py
 docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
 ```
 
-## 5. 自动改进循环启动前的基线
+## 5. 自动改进循环进展
 
-- 尚未开始自动迭代（本文件为种子文档，由审计清单生成）。
-- 已登记口径缺陷（见 NEXT_PROMPT 风险项，**须授权不得自动改**）：`pipeline/__init__.py::_build_cashflow` 的 `yearly_revenue` 恒为常数而 `annual_energy` 逐年 0.5% 衰减 → NPV 现金流与 LCOE 分母口径不一致。
+- 第 1 轮（2026-12-27）：**补 CLI 参数解析与摘要纯函数覆盖**——`tests/test_cli.py` 新增 13 用例
+  （8 子命令参数解析 + 错误分支 + `_float_list`/`_pretty_summary`/`_pretty_mc`），不触发求解器；
+  `cli.py` 行覆盖 59%→68%，测试 163→176（175 passed + 1 skipped）。纯测试，无语义变化。
+- 已登记口径缺陷（**须授权不得自动改**）：`pipeline/__init__.py::_build_cashflow` 的 `yearly_revenue`
+  恒为常数而 `annual_energy` 逐年 0.5% 衰减 → NPV 现金流与 LCOE 分母口径不一致。
 
 ## 6. 功能实现程度（如实，别夸大）
 

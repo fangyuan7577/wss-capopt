@@ -9,6 +9,13 @@
 
 ### 变更
 
+- **CLI 参数解析与摘要纯函数覆盖（第 1 轮改进包，纯测试，无语义变化）**：`tests/test_cli.py` 新增
+  13 个用例，覆盖 `build_parser()` 8 个子命令（run / scan / optimize / compare / export / mc / real / sam）
+  的参数解析、错误分支（缺子命令、未知子命令、sam 缺必填项 → `SystemExit`），以及 `_float_list` /
+  `_pretty_summary` / `_pretty_mc` 三个人读摘要纯函数（含 IRR 异常大显示「—」、大额走「万元」分支）。
+  仅做参数解析与纯函数断言，**不触发求解器、不进入长算例**。`cli.py` 行覆盖率 59% → 68%。
+  验证：`pytest` 176 用例（175 passed + 1 skipped）、`ruff check src tests` 全绿、`compileall src` 通过。
+  未改动任何 stdout JSON 字段名（对外契约不变）。
 - **全量中文注释（纯注释，无语义变化）**：为 `src/wss_capopt` 下全部模块、`examples/` 三个示例、
   `scripts/fetch_opsd_load.py`、`scripts/sync_package_data.py` 及 `tests/test_pv.py`、`tests/test_wind.py`
   补充中文行内注释，说明关键变量、公式实现、分支与约束的物理/经济含义与单位口径。

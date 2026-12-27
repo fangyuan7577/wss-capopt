@@ -1,27 +1,29 @@
 # NEXT_PROMPT — 下一轮唯一目标
 
-> 初始化于自动改进循环启动时（种子文档，由只读审计生成）。
 > 规则：每轮结束前复盘摩擦点并重写本文件；删除已完成/过时项；硬约束永远保留；本文件 ≤ 60 行。
 
 ## 唯一主目标
-**补 CLI 冒烟测试，守住 stdout JSON 契约**（`src/wss_capopt/cli.py` 覆盖率约 49%）。
+**给 `models/storage.py::battery_life_degradation` 补测试 + 更新 `docs/FORMULAS.md:39` 追溯行**
+（该纯函数现「零测试」，FORMULAS 标「待补」；本轮只补测试与被测口径文档，**不改函数行为、不接入主流程**）。
 
-- 现状：8 个子命令（run / scan / optimize / compare / mc / export / real / sam）与错误分支大量未覆盖，重构易无声破坏 stdout JSON 输出。
-- 做法：在 `tests/test_cli.py` 对 `build_parser()` 各子命令做参数解析冒烟（含 `--json`、`--export-limit/--import-limit`、未知策略报错 `SystemExit`），**不依赖求解器、不真跑长算例**。
+- 现状：`battery_life_degradation(spec, cycles_per_year) = min(cycles_per_year / max(spec.cycle_life,1), 0.05)`，
+  无任何测试引用，FORMULAS 储能表「循环寿命折算」测试列为「待补」。
+- 做法：新增 `tests/test_storage_life.py`（或并入 `test_storage_dispatch.py`）覆盖：正常折算
+  `cycles/cycle_life`、封顶 5% 分支、`cycle_life<=0` 不除零、单调性；把 FORMULAS L39 测试列改为真实用例名。
+- 边界：**接入主流程 / 删除函数**的决定须用户拍板，本轮不做，只在文档注明「库里有、未接入」。
 
 ## 验收标准（可量化）
-1. `tests/test_cli.py` 新增用例覆盖每个子命令至少 1 次参数解析 + 1 次错误分支。
-2. `cli.py` 覆盖率较现状 49% 明显提升（目标 ≥ 60%，以 `pytest --cov` 实测为准）。
-3. `.venv\Scripts\python.exe -m pytest -q` 全绿（用例数 ≥ 163）；`-m ruff check src tests` 全绿；`compileall src` 通过；无 `\ufffd`。
-4. 不改任何 stdout JSON 字段名（对外契约）。
+1. `battery_life_degradation` 至少 4 个断言用例，覆盖正常/封顶/不除零/单调。
+2. `docs/FORMULAS.md` 储能表「循环寿命折算」测试列不再为「待补」，指向真实用例。
+3. `.venv\Scripts\python.exe -m pytest -q` 全绿（用例数 ≥ 180）；ruff 全绿；`compileall src` 通过；无 `\ufffd`。
+4. 不改 `models/storage.py` 的函数实现（仅可能加 docstring 说明「未接入」不改逻辑）。
 
 ## 次目标（最多 2 个）
-- 次 1：`pipeline/__init__.py:114-117` 发电量衰减魔法数 `0.005` 改为引用 `config` 常量（**数值不变**，纯可追溯；若需新增常量，因触 `config.py` 须先问）。
-- 次 2：`battery_life_degradation` 补测试 + 更新 `docs/FORMULAS.md:39` 追溯行（**接入主流程或删除的决定先问用户**）。
+- 次 1：dashboard 覆盖率采集修正排查（仅调研，动代码前先看是否需要触须授权文件）。
 
 ## 已知风险
-- CLI 若真触发求解器会慢/依赖 highspy；冒烟测试必须只测参数解析与错误分支，不进入求解。
-- 若提 `config` 常量，触「需授权清单」，须停下问用户，不得擅自新增。
+- `battery_life_degradation` 所在 `models/storage.py` 属「需授权清单」——**本轮只加测试 + 改文档，不改其逻辑**；
+  若发现实现有缺陷，先报告、不擅改。
 
 ## 禁止事项（硬约束，不得删除）
 - 不修改 pv-calc、scada-platform；不整仓扫描无关目录；单文件 > 400 行先局部读。
