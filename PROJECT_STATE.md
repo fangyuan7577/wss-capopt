@@ -14,7 +14,7 @@
 |---|---|
 | 版本 | `1.0.1`（`pyproject.toml` / `__init__.__version__` / README 三处一致） |
 | 分支 | `main`（工作区应保持干净） |
-| 测试 | **196 用例（195 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
+| 测试 | **204 用例（203 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
 | 覆盖率 | **约 80%**（`--cov-fail-under=75` 在 CI 强制；`cli.py` 行覆盖 59%→68%） |
 | 代码规模 | 约 36 个源文件 / 约 5400 行有效代码；27 个 `test_*.py` + conftest |
 | 环境 | 项目内 `.venv/`（Python 3.13 + pytest 9.2.0）；命令见下 |
@@ -60,6 +60,14 @@ docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
   （均注明「未接入主流程」）。测试 183→196。纯测试/文档，未改实现。
   ⚠ **待拍板缺陷**：`wake_deficit_gaussian` 近场（x≈0）未归一化钳位，形心亏损可 >1（x=150m,r=0 得 1.1056）；
   函数未接入主流程，测试仅对 x≥1D 有效域设不变量，修（钳位 <1）属 `models/wind.py` 需授权改动。
+- 第 4 轮（2026-12-27，**经用户授权改动需授权清单文件**）：**尾流缺陷修复 + 三个函数接入主流程**
+  - 修复 `wake_deficit_gaussian` 近场亏损 >1 → 钳位 `[0,1)`；
+  - `TurbineSpec.enable_wake=True` 时 `run_scenario` 用 `farm_wind_speeds` 叠加尾流（默认关闭）；
+  - `demand_charge_per_mw_year>0` 时 `peak_demand_charge` 计入年成本；`storage_degradation_cost_per_mwh>0`
+    时 `battery_life_degradation`（按年放电量/容量折循环）计入年成本；默认 0 既有数值不变。
+  - 改动：`config.py`、`models/wind.py`、`pipeline/__init__.py`（含 `_build_cashflow`）、`pipeline/real.py`、
+    `optimization/capacity_scan.py`、`viz/dashboard.py`、`models/storage.py`（docstring）；新增 `tests/test_pipeline_integration.py`。
+  - 测试 196→204（新增 `tests/test_pipeline_integration.py` 7 用例 + `test_wake_and_demand.py` 1 近场钳位用例）。
 - 已登记口径缺陷（**须授权不得自动改**）：`pipeline/__init__.py::_build_cashflow` 的 `yearly_revenue`
   恒为常数而 `annual_energy` 逐年 0.5% 衰减 → NPV 现金流与 LCOE 分母口径不一致。
 
@@ -72,15 +80,15 @@ docs/FORMULAS.md / VALIDATION.md / SELF_CHECK.md / DEVELOPMENT.md
 | PyPSA / windpowerlib / 内部自洽 / SAM 对标 | ✅ 真能跑（SAM 仅缺实际输出 CSV） |
 | 蒙特卡洛 / 敏感性龙卷风 | ✅ 已接入（仅「固定容量+规则策略」；资源/负荷为合成数据） |
 | 储能循环成本 | ❌ 完全未实现（连参数都没有） |
-| 储能需量管理、峰谷套利 | ⚠ 只有 `peak_demand_charge()`（已补测试），未接入 |
-| 风电尾流、风场聚合 | ⚠ `wake_deficit_*`/`farm_wind_speeds` 函数在（已补测试），未接入 pipeline |
+| 储能需量管理、峰谷套利 | ⚠ `peak_demand_charge()` 已接入经济段（开关 `demand_charge_per_mw_year`，默认 0）；削峰策略未做 |
+| 风电尾流、风场聚合 | ✅ `farm_wind_speeds` 已接入 `run_scenario`（开关 `TurbineSpec.enable_wake`，默认关闭）；单排布局简化 |
+| 储能容量衰减成本 | ⚠ `battery_life_degradation` 已接入经济段（开关 `storage_degradation_cost_per_mwh`，默认 0）；仍是单年模型，未做逐年容量递减 |
 | 负荷 CSV 导入、分时电价 | ⚠ 函数在，未接入调度 |
 
 ## 7. 待办 / 可继续方向
 
 - CLI 覆盖率提升（第 1 轮已 59%→68%，仍可继续加 scan/optimize 低算例冒烟）。
-- `battery_life_degradation`：已补测试与 FORMULAS 追溯（第 2 轮）；**接入主流程 / 删除仍待用户拍板**。
-- 尾流/需量：已补测试与 FORMULAS 追溯（第 3 轮）；接入 pipeline 或修近场钳位均需授权。
+- 第 4 轮接入项全为**可选开关（默认关闭）**：是否把需求电费/衰减成本/尾流设为默认开启，需用户拍板。
 - 衰减魔法数 0.005 改引用 `config` 常量（数值不变，但触 `config.py` 需先问）。
 - dashboard coverage 采集修正；sam_compare.py 拆分（风险中）。
-- 储能循环成本 / 需量管理接入（需拍板）；真实数据同源 mc（新功能）。
+- 储能循环成本 / 需量管理策略接入；真实数据同源 mc（新功能）。

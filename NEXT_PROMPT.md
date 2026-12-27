@@ -4,6 +4,8 @@
 
 ## 唯一主目标
 **补 `cli.py::cmd_scan` 端到端冒烟**（当前 `cli.py` 未覆盖的最大单块：117–140 行）。
+**注意：第 4 轮已把尾流（`TurbineSpec.enable_wake`）/需量电费（`demand_charge_per_mw_year`）/
+储能衰减成本（`storage_degradation_cost_per_mwh`）接入主流程（默认关闭），下一步可考虑 CLI 暴露这些开关。**
 `cmd_scan` 用 `capacity_scan`（规则调度网格扫描，**不涉 MILP/求解器**），可用极小网格在秒级跑通。
 
 - 现状：`build_parser` 的 scan 参数解析已测，但 `cmd_scan` 函数体（生成基准出力→网格扫描→打印最优 JSON）未覆盖。

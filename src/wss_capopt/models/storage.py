@@ -3,8 +3,8 @@
 提供：
     BatterySpec (见 config)     —— 参数
     BatterySimulator            —— 逐时状态机仿真（规则调度用）
-    battery_life_degradation    —— 按循环次数估算年容量衰减（独立工具，未接入主流程）
-    peak_demand_charge          —— 需量电费估算（独立工具，未接入主流程）
+    battery_life_degradation    —— 按循环次数估算年容量衰减（单价>0 时接入经济段）
+    peak_demand_charge          —— 需量电费估算（单价>0 时接入经济段）
 
 已知未实现（README「口径与假设」已注明）：充放电循环成本、需量管理的实际削减策略。
 本模块当前只做 SOC / 效率 / 年衰减的物理演进，不含按吞吐量计费的循环成本。

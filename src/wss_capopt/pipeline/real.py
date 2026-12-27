@@ -90,9 +90,10 @@ def run_real_scenario(
     )
 
     econ = config.economics
-    capex, yearly_net, life, cf = _build_cashflow(
+    capex, yearly_net, life, cf, opex, extras = _build_cashflow(
         wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
         battery_power_mw=battery_power_mw, res=res, econ=econ,
+        battery_spec=config.battery,
     )
     return ScenarioResult.assemble(
         wind_mw=wind_mw,
@@ -101,4 +102,5 @@ def run_real_scenario(
         battery_power_mw=battery_power_mw,
         res=res,
         cf=cf,
+        extras=extras,
     )

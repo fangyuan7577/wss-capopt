@@ -121,6 +121,16 @@ def evaluate_capacity_point(
         )
         yearly_net += env_per_mwh * export_mwh
     opex = capex * econ.opex_fraction            # 年运维（按初始投资比例）
+    # 第 4 轮：需量电费 + 储能容量衰减成本（默认参数=0 时对既有数值无影响）
+    from ..models.storage import battery_life_degradation, peak_demand_charge
+
+    _peak, demand_charge = peak_demand_charge(res.load_mw, econ.demand_charge_per_mw_year)
+    opex += demand_charge
+    _bat = max(float(battery_mwh), 0.0)
+    if _bat > 0:
+        _cycles = float(np.sum(res.battery_discharge_mw)) / _bat
+        _degr = battery_life_degradation(battery_spec, _cycles)
+        opex += _degr * _bat * econ.storage_degradation_cost_per_mwh
     life = econ.project_life_years
     # 构造逐年收益/运维数组（这里假设每年相同）
     yearly_revenue = np.full(life, yearly_net)

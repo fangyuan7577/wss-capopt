@@ -68,6 +68,11 @@ class TurbineSpec:
     cut_in_speed: float = 3.0       # m/s
     rated_speed: float = 11.0       # m/s
     cut_out_speed: float = 25.0     # m/s
+    # 尾流（可选开关，默认关闭以保持既有数值：关闭时整场按自由流处理）
+    enable_wake: bool = False
+    n_turbines: int = 1             # 机位数（尾流开启时按沿风向等间距单排排布）
+    wake_spacing_d: float = 5.0     # 机位间距（以风轮直径 D 为单位）
+    wind_dir_deg: float = 0.0       # 主导风向（度）。单排机位沿 +x 布置，故默认 0°（沿排方向）
 
 
 @dataclass
@@ -117,6 +122,12 @@ class EconomicParams:
     carbon_price_per_ton: float = 60.0  # 元/吨
     carbon_factor_kg_per_kwh: float = 0.5810  # 电网排放因子
     green_cert_price_per_mwh: float = 50.0    # 元/MWh 绿证
+    # 需量电费（按最大需量计收的容量电价，元/MW·年）。默认 0 = 不计需量电费
+    # （保持既有数值）；>0 时经济段把 peak_demand_charge 的结果计入年成本。
+    demand_charge_per_mw_year: float = 0.0
+    # 储能容量衰减成本，元/(MWh·年) 每单位「年衰减容量」。默认 0 = 不计
+    # （保持既有数值）；>0 时经济段把 battery_life_degradation×储能容量×该单价计入年成本。
+    storage_degradation_cost_per_mwh: float = 0.0
 
 
 # --------------------------------------------------------------------------- #

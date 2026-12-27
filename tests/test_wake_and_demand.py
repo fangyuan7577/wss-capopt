@@ -33,13 +33,17 @@ def test_gaussian_deficit_decreases_with_radial_distance():
 
 
 def test_gaussian_deficit_in_unit_interval():
-    # 仅对「下游 ≥ 1 倍风轮直径」的物理有效域断言亏损 ∈ [0,1)。
-    # 注：简化 Gaussian 公式在近场（x≈0）未做归一化钳位，形心亏损会 >1；
-    # 该函数未接入主流程，此处不把近场越界行为当作正确契约，只对有效域设不变量。
-    for x in (150.0, 450.0, 3000.0):
+    # 钳位后：任意距离（含近场 x=0）亏损都应落在 [0, 1)。
+    for x in (0.0, 50.0, 150.0, 450.0, 3000.0):
         for r in (0.0, 20.0, 100.0, 400.0):
             d = wake_deficit_gaussian(x, r, 150.0)
             assert 0.0 <= d < 1.0
+
+
+def test_gaussian_center_deficit_clamped_below_one_near_field():
+    # 修复前：x=150m,r=0 形心亏损 ≈ 1.1056（>1，物理不可能）；钳位后 < 1。
+    d = wake_deficit_gaussian(150.0, 0.0, 150.0)
+    assert d < 1.0
 
 
 # --------------------------- jensen vs gaussian ---------------------------

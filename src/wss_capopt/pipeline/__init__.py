@@ -27,6 +27,7 @@ class ScenarioResult:
     battery_mwh: float
     battery_power_mw: float
     finance: object | None = None   # Optional[economics.finance.FinanceResult]
+    extras: dict | None = None      # 需量电费/储能衰减等附加年成本明细（第 4 轮）
 
     @classmethod
     def assemble(
@@ -39,6 +40,7 @@ class ScenarioResult:
         res: DispatchResult,
         cf: CashFlowResult,
         finance: object | None = None,
+        extras: dict | None = None,
     ) -> "ScenarioResult":
         """统一由容量参数 + 调度结果 + 现金流组装场景结果（run_scenario / run_with_series /
         run_real_scenario 共用，避免三处重复填字段）。"""
@@ -50,6 +52,7 @@ class ScenarioResult:
             battery_mwh=battery_mwh,
             battery_power_mw=battery_power_mw,
             finance=finance,
+            extras=extras,
         )
 
     def summary(self) -> dict:
@@ -71,6 +74,17 @@ class ScenarioResult:
             "lcoe": self.cashflow.lcoe,
             "payback_years": self.cashflow.payback_years,
         }
+        if self.extras is not None:
+            # 第 4 轮：附加年成本明细（默认参数=0 时全为 0，不计入现金流）
+            out.update(
+                {
+                    "peak_demand_mw": self.extras.get("peak_demand_mw", 0.0),
+                    "demand_charge_yuan": self.extras.get("demand_charge_yuan", 0.0),
+                    "battery_annual_cycles": self.extras.get("battery_annual_cycles", 0.0),
+                    "battery_degradation_rate": self.extras.get("battery_degradation_rate", 0.0),
+                    "battery_degradation_cost_yuan": self.extras.get("battery_degradation_cost_yuan", 0.0),
+                }
+            )
         if self.finance is not None:
             f = self.finance
             out.update(
@@ -95,12 +109,24 @@ def _build_cashflow(
     battery_power_mw: float,
     res: DispatchResult,
     econ,
-) -> tuple[float, float, int, CashFlowResult]:
+    battery_spec=None,
+) -> tuple[float, float, int, CashFlowResult, float, dict]:
     """按"税前、全自有资金"口径组装 capex 与现金流。
 
     这是 run_scenario / run_with_series / real.run_real_scenario 共用的经济段，
-    抽出来避免三处逐字重复（改口径时只改一处）。返回 (capex, yearly_net, life, cashflow)。
+    抽出来避免三处逐字重复（改口径时只改一处）。
+
+    返回 ``(capex, yearly_net, life, cashflow, opex, extras)``：
+      * ``opex`` 为**含**需量电费与储能衰减成本的年运维（供融资段复用，保证两处口径一致）；
+      * ``extras`` 汇总本次计入的需量/衰减明细，供 summary 与看板展示。
+
+    第 4 轮接入的两项年成本（默认参数=0 时对既有数值无影响）：
+      * 需量电费 = peak_demand_charge(负荷) 的结果，仅在 ``demand_charge_per_mw_year>0`` 时计入；
+      * 储能衰减成本 = battery_life_degradation(循环次数)×储能容量×单价，仅在单价>0 时计入。
     """
+    from ..config import BatterySpec
+    from ..models.storage import battery_life_degradation, peak_demand_charge
+
     # 初始投资：风光按 MW、储能按能量+功率两部分
     capex = (
         wind_mw * econ.capex_wind_per_mw
@@ -109,7 +135,31 @@ def _build_cashflow(
         + battery_power_mw * econ.capex_storage_per_mw
     )
     yearly_net = dispatch_revenue(res, econ.price_import, econ.price_export)   # 年净收益
-    opex = capex * econ.opex_fraction     # 年运维（按投资比例）
+    base_opex = capex * econ.opex_fraction     # 年运维（按投资比例）
+
+    # ---- 第 4 轮：需量电费（按最大需量计收的容量电价）----
+    peak_demand_mw, demand_charge = peak_demand_charge(res.load_mw, econ.demand_charge_per_mw_year)
+
+    # ---- 第 4 轮：储能容量衰减成本（按年等效循环次数折算衰减率）----
+    bat_capacity = max(float(battery_mwh), 0.0)
+    spec = battery_spec if battery_spec is not None else BatterySpec()
+    # 年等效循环次数 = 年放电量 / 储能容量；容量为 0 时无衰减
+    annual_cycles = float(np.sum(res.battery_discharge_mw)) / bat_capacity if bat_capacity > 0 else 0.0
+    degradation_rate = (
+        battery_life_degradation(spec, annual_cycles) if bat_capacity > 0 else 0.0
+    )
+    degradation_cost = degradation_rate * bat_capacity * econ.storage_degradation_cost_per_mwh
+
+    extra_opex = demand_charge + degradation_cost
+    opex = base_opex + extra_opex
+    extras = {
+        "peak_demand_mw": peak_demand_mw,
+        "demand_charge_yuan": demand_charge,
+        "battery_annual_cycles": annual_cycles,
+        "battery_degradation_rate": degradation_rate,
+        "battery_degradation_cost_yuan": degradation_cost,
+    }
+
     life = econ.project_life_years        # 项目寿命
     # 发电量逐年衰减（统一按 0.5%/年简化）
     annual_energy = np.array(
@@ -124,7 +174,7 @@ def _build_cashflow(
         discount_rate=econ.discount_rate,
         life_years=life,
     )
-    return capex, yearly_net, life, cf
+    return capex, yearly_net, life, cf, opex, extras
 
 
 def run_scenario(
@@ -161,6 +211,21 @@ def run_scenario(
     wind_unit = wind_model.wind_power_output(
         ws_hub, pc, n_turbines=1, air_density=1.225, density_correction=True
     )
+    # ---- 尾流（第 4 轮接入，默认关闭）：整场按沿风向单排机位叠加尾流亏损 ----
+    if getattr(config.turbine, "enable_wake", False):
+        n_turb = max(int(getattr(config.turbine, "n_turbines", 1)), 1)
+        spacing = getattr(config.turbine, "wake_spacing_d", 5.0) * config.turbine.rotor_diameter_m
+        layout = [wind_model.TurbineLayoutEntry(i * spacing, 0.0) for i in range(n_turb)]
+        # 各机组有效风速 (n_turbines, n)，再折算成整场平均出力（按台数归一）
+        ws_eff = wind_model.farm_wind_speeds(
+            ws_hub, layout, config.turbine.rotor_diameter_m,
+            wind_dir_deg=getattr(config.turbine, "wind_dir_deg", 270.0),
+        )
+        wind_unit = np.mean(
+            [wind_model.wind_power_output(row, pc, n_turbines=1, air_density=1.225,
+                                          density_correction=True) for row in ws_eff],
+            axis=0,
+        )
     # 单机功率曲线输出 / 单机额定 = 每 MW 装机的归一化出力（0~1），
     # 再乘以目标装机 wind_mw，得到整个风场的逐时 MW 出力（与光伏 pv_unit 口径一致）。
     wind_unit_per_mw = wind_unit / config.turbine.rated_power_mw
@@ -197,11 +262,11 @@ def run_scenario(
 
     # ---- 经济 ----
     econ = config.economics
-    capex, yearly_net, life, cf = _build_cashflow(
+    capex, yearly_net, life, cf, opex, extras = _build_cashflow(
         wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
         battery_power_mw=battery_power_mw, res=res, econ=econ,
+        battery_spec=config.battery,
     )
-    opex = capex * econ.opex_fraction
 
     # ---- 可选：融资/税务口径（仅当配置了杠杆或税率>0 才计算）----
     fin = None
@@ -230,6 +295,7 @@ def run_scenario(
         res=res,
         cf=cf,
         finance=fin,
+        extras=extras,
     )
 
 
@@ -276,9 +342,10 @@ def run_with_series(
         import_limit_mw=import_limit_mw,
     )
 
-    capex, yearly_net, life, cf = _build_cashflow(
+    capex, yearly_net, life, cf, opex, extras = _build_cashflow(
         wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
         battery_power_mw=battery_power_mw, res=res, econ=econ,
+        battery_spec=config.battery,
     )
     return ScenarioResult.assemble(
         wind_mw=wind_mw,
@@ -287,4 +354,5 @@ def run_with_series(
         battery_power_mw=battery_power_mw,
         res=res,
         cf=cf,
+        extras=extras,
     )

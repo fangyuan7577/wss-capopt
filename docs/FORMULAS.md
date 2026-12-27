@@ -13,8 +13,8 @@
 | 功率曲线三段式 | `models/wind.py::PowerCurve.power` | `test_wind.py::test_power_curve_regions` |
 | 密度修正后钳到额定功率（不超额定） | `models/wind.py::wind_power_output` | `test_data_sources.py::test_wind_output_not_exceed_capacity` |
 | Jensen 尾流亏损 | `models/wind.py::wake_deficit_jensen` | `test_wind.py::test_wake_deficit_decreases_with_distance`、`test_wake_and_demand.py` |
-| 简化 Gaussian 尾流亏损 | `models/wind.py::wake_deficit_gaussian` | `test_wake_and_demand.py`（未接入主流程；近场 x≈0 未钳位） |
-| 多机尾流叠加 (1-Π(1-d)) | `models/wind.py::farm_wind_speeds` | `test_wake_and_demand.py`（未接入主流程） |
+| 简化 Gaussian 尾流亏损 | `models/wind.py::wake_deficit_gaussian` | `test_wake_and_demand.py`（近场 x≈0 已钳位到 [0,1)） |
+| 多机尾流叠加 (1-Π(1-d)) | `models/wind.py::farm_wind_speeds` | `test_pipeline_integration.py::test_wake_multi_turbine_reduces_wind_output`（`TurbineSpec.enable_wake=True`） |
 
 ## 真实气象（Open-Meteo）
 
@@ -38,8 +38,8 @@
 | 公式 | 源码 | 测试 |
 |---|---|---|
 | SOC 演进 + 效率 | `models/storage.py::BatterySimulator.step` | `test_storage_dispatch.py` |
-| 循环寿命折算 | `models/storage.py::battery_life_degradation` | `test_storage_life.py`（库里有、未接入主流程） |
-| 需量电费 = 峰值 × 单价 | `models/storage.py::peak_demand_charge` | `test_wake_and_demand.py`（未接入主流程） |
+| 循环寿命折算 | `models/storage.py::battery_life_degradation` | `test_storage_life.py`、`test_pipeline_integration.py::test_storage_degradation_cost_enters_cost_and_lowers_npv`（按年放电量/容量折循环，单价>0 时计入年成本） |
+| 需量电费 = 峰值 × 单价 | `models/storage.py::peak_demand_charge` | `test_pipeline_integration.py::test_demand_charge_enters_cost_and_lowers_npv`（`demand_charge_per_mw_year>0` 时计入年成本） |
 
 ## 经济
 

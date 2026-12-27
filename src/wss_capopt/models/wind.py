@@ -205,6 +205,11 @@ class TablePowerCurve:
 # --------------------------------------------------------------------------- #
 # 尾流模型
 # --------------------------------------------------------------------------- #
+# 速度亏损因子上限：有效风速 = 自由流 × (1 - 亏损)，亏损必须 < 1。
+# 留极小余量避免有效风速恰为 0；近场简化 Gaussian 公式未归一化时靠它钳位。
+_WAKE_DEFICIT_MAX = 1.0 - 1e-9
+
+
 def wake_deficit_jensen(
     x_downstream: float,
     rotor_diameter: float,
@@ -228,13 +233,21 @@ def wake_deficit_gaussian(
     thrust_coeff: float = 0.8,
     wake_decay: float = 0.05,
 ) -> float:
-    """简化 Gaussian 尾流速度亏损（径向高斯分布）。"""
+    """简化 Gaussian 尾流速度亏损（径向高斯分布）。
+
+    形心亏损在近场（x→0）时公式本身会发散并可能 >1，已钳位到 [0, 1)：
+    速度亏损因子物理上不可能 ≥ 1（否则有效风速 ≤ 0）。
+    """
     sigma = wake_decay * x_downstream + rotor_diameter / np.sqrt(8.0)
     center = (1.0 - np.sqrt(1.0 - thrust_coeff)) * (
         rotor_diameter ** 2
         / (8.0 * sigma ** 2)
     ) * 2.0
-    return float(center * np.exp(-(radial_distance ** 2) / (2.0 * sigma ** 2)))
+    deficit = center * np.exp(-(radial_distance ** 2) / (2.0 * sigma ** 2))
+    # 钳位：有效风速 = 自由流 × (1 - 亏损)，亏损须落在 [0, 1)
+    if deficit <= 0.0:
+        return 0.0
+    return float(min(deficit, _WAKE_DEFICIT_MAX))
 
 
 @dataclass

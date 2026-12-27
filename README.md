@@ -24,10 +24,10 @@
 
 | 模块 | 能力 | 代码位置 |
 |---|---|---|
-| **风电** | Weibull 风速、风切变（轮毂外推）、空气密度修正、厂商功率曲线、切出/切入/额定区；尾流（Jensen/Gaussian）与风场聚合为**独立工具函数**（未接入主流程） | `models/wind.py` |
+| **风电** | Weibull 风速、风切变（轮毂外推）、空气密度修正、厂商功率曲线、切出/切入/额定区；尾流（Jensen/Gaussian）与风场聚合：`TurbineSpec.enable_wake=True` 时 `run_scenario` 按单排机位叠加尾流亏损（默认关闭，保持既有数值） | `models/wind.py` · `pipeline/__init__.py` |
 | **光伏** | 发电、温度折损、衰减、POA 倾斜面转换、系统损耗 | `models/pv.py` |
 | **负荷** | 多类型模板、周末/节假日、分时电价（`TOUTariff` 独立工具，未接入主流程）、**OPSD 真实负荷** | `models/load.py` · `data_sources/loads.py` |
-| **储能** | SOC、充放电效率、年衰减、SOC 边界；**循环成本、需量管理目前未实现**（需量电费 `peak_demand_charge` 为独立工具函数，未接入） | `models/storage.py` |
+| **储能** | SOC、充放电效率、年衰减、SOC 边界；按循环寿命折算年衰减成本（`storage_degradation_cost_per_mwh>0` 时计入年成本）、需量电费（`demand_charge_per_mw_year>0` 时计入年成本）；**循环成本、需量管理（削峰策略）仍未实现** | `models/storage.py` · `pipeline/__init__.py` |
 | **经济** | LCOE、NPV、IRR、静态/动态回收期、现金流 | `economics/metrics.py` |
 | **融资与税务** | 债务杠杆、等额本息摊还、直线折旧、利息税盾、所得税、杠杆对比（可选） | `economics/finance.py` |
 | **运行调度** | 规则策略逐时能量平衡、弃电/自给率/自消纳统计 | `dispatch/` |

@@ -25,7 +25,7 @@ _SRC = Path(__file__).resolve().parents[2]
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from wss_capopt.config import EconomicParams, RunConfig  # noqa: E402
+from wss_capopt.config import EconomicParams, RunConfig, TurbineSpec  # noqa: E402
 from wss_capopt.optimization.capacity_scan import capacity_scan  # noqa: E402
 from wss_capopt.pipeline import run_scenario  # noqa: E402
 from wss_capopt.viz import charts  # noqa: E402
@@ -41,7 +41,7 @@ def main() -> None:
     # 缓存仿真：滑块微调时若关键参数未变则不重算（纯性能优化，不改结果）
     @st.cache_data(show_spinner=False)
     def _run(wind_mw, pv_mw, battery_mwh, battery_power, mean_wind, annual_load,
-             discount, price_export, finance_tuple):
+             discount, price_export, finance_tuple, enable_wake, n_turbines, wake_spacing):
         econ = EconomicParams(discount_rate=discount, price_export=price_export)
         finance_cfg = None
         if finance_tuple is not None:
@@ -53,7 +53,11 @@ def main() -> None:
                 "debt_ratio": debt_ratio, "loan_rate": loan_rate, "loan_years": loan_years,
                 "tax": TaxParams(income_tax_rate=0.25, depreciation_years=20),
             }
-        cfg = RunConfig(economics=econ, finance=finance_cfg)
+        # 尾流开关（默认关闭：保持既有数值；开启后整场按单排机位叠加尾流亏损）
+        turbine = TurbineSpec(
+            enable_wake=bool(enable_wake), n_turbines=int(n_turbines), wake_spacing_d=float(wake_spacing),
+        )
+        cfg = RunConfig(economics=econ, finance=finance_cfg, turbine=turbine)
         return run_scenario(
             wind_mw=wind_mw, pv_mw=pv_mw, battery_mwh=battery_mwh,
             battery_power_mw=battery_power, config=cfg,
@@ -70,6 +74,10 @@ def main() -> None:
         st.header("资源 / 负荷")
         mean_wind = st.slider("年均风速 (m/s)", 3.0, 12.0, 7.5, 0.1)
         annual_load = st.number_input("年用电量 (MWh)", value=50_000.0, step=1000.0)
+        st.header("风电尾流（可选）")
+        enable_wake = st.checkbox("启用风场尾流（单排机位）", value=False)
+        n_turbines = st.slider("机位数", 1, 20, 5, 1, disabled=not enable_wake)
+        wake_spacing = st.slider("机位间距 (D)", 3.0, 12.0, 5.0, 0.5, disabled=not enable_wake)
         st.header("经济参数")
         discount = st.slider("折现率", 0.0, 0.15, 0.07, 0.005)
         price_export = st.number_input("上网电价 (元/kWh)", value=0.35, step=0.01)
@@ -85,7 +93,7 @@ def main() -> None:
         # 触发一次完整场景仿真（结果带缓存）
         result = _run(
             wind_mw, pv_mw, battery_mwh, battery_power, mean_wind, annual_load,
-            discount, price_export, finance_tuple,
+            discount, price_export, finance_tuple, enable_wake, n_turbines, wake_spacing,
         )
 
     s = result.summary()

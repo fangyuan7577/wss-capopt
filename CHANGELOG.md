@@ -9,6 +9,21 @@
 
 ### 变更
 
+- **第 4 轮（经用户授权改动需授权清单文件）：尾流缺陷修复 + 三个「库里有、未接入」函数接入主流程**
+  - **修复 `models/wind.py::wake_deficit_gaussian` 近场亏损 >1**：钳位到 `[0, 1)`（`_WAKE_DEFICIT_MAX`），
+    修复 x=150m,r=0 得 1.1056 物理不可能值；`tests/test_wake_and_demand.py` 增补近场钳位用例。
+  - **接入 `farm_wind_speeds` 尾流**：`TurbineSpec` 新增 `enable_wake / n_turbines / wake_spacing_d / wind_dir_deg`；
+    `run_scenario` 在 `enable_wake=True` 时按单排机位叠加尾流亏损（**默认关闭，既有数值不变**）；
+    看板新增尾流开关。
+  - **接入 `peak_demand_charge`**：`EconomicParams.demand_charge_per_mw_year`（默认 0）；
+    `_build_cashflow` 与 `capacity_scan::evaluate_capacity_point` 在单价>0 时把峰值×单价计入年成本。
+  - **接入 `battery_life_degradation`**：`EconomicParams.storage_degradation_cost_per_mwh`（默认 0）；
+    按 `年放电量/储能容量` 得年等效循环次数 → 衰减率 → 衰减成本计入年成本。
+  - 上述两项新成本默认=0 时对既有 NPV/IRR/LCOE 数值无影响；`ScenarioResult.summary()` 新增
+    `peak_demand_mw / demand_charge_yuan / battery_annual_cycles / battery_degradation_rate /
+    battery_degradation_cost_yuan` 披露明细；`_build_cashflow` 返回值扩展为 6 元组（3 处调用同步）。
+  - 验证：`pytest` 204 用例（203 passed + 1 skipped）全绿、`ruff check src tests` 全绿、`compileall src` 通过、无 `\ufffd`。
+    新增 `tests/test_pipeline_integration.py` 7 用例。
 - **尾流模型与需量电费补测试 + FORMULAS 追溯（第 3 轮改进包，纯测试/文档，不改实现）**：
   新增 `tests/test_wake_and_demand.py` 13 个用例，覆盖 `models/wind.py::wake_deficit_gaussian`
   （随下游/径向距离递减、有效域值域）、`farm_wind_speeds`（单机=自由流、双模型不越自由流、
