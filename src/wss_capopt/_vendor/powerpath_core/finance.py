@@ -18,12 +18,24 @@ def _as_float_array(cashflows: ArrayLike) -> np.ndarray:
     return np.asarray(cashflows, dtype=float).ravel()
 
 
+def _require_nonempty(cashflows: ArrayLike) -> np.ndarray:
+    """把现金流转成一维 float 数组；空输入（长度 0）显式抛 ValueError。
+
+    此前空数组会静默返回 0.0 / inf / nan，口径不可追溯；现统一为显式报错，
+    由各仓适配层按需映射（适配层会先做非空检查，见 CONTRACT.md §4）。
+    """
+    cf = _as_float_array(cashflows)
+    if cf.size == 0:
+        raise ValueError("现金流数组不能为空")
+    return cf
+
+
 def npv(cashflows: ArrayLike, rate: float) -> float:
     """净现值 NPV：Σ cf_t / (1+rate)^t，t=0..n（t=0 的投资折现因子为 1）。
 
     ``rate`` 非法（<= -1）时抛 ValueError——哨兵映射（如返回 None）由适配层负责。
     """
-    cf = _as_float_array(cashflows)
+    cf = _require_nonempty(cashflows)
     if rate <= -1.0:
         raise ValueError(f"折现率必须 > -1，收到 {rate!r}")
     t = np.arange(len(cf))
@@ -35,7 +47,7 @@ def payback(cashflows: ArrayLike) -> float:
 
     期内未回本返回 ``inf``；适配层可按需映射为 None。
     """
-    cf = _as_float_array(cashflows)
+    cf = _require_nonempty(cashflows)
     cumulative = np.cumsum(cf)
     if len(cumulative) == 0 or cumulative[-1] < 0:
         return float("inf")
@@ -55,7 +67,7 @@ def discounted_payback(cashflows: ArrayLike, rate: float) -> float:
 
     ``rate`` 非法（<= -1）时抛 ValueError。未回本返回 ``inf``。
     """
-    cf = _as_float_array(cashflows)
+    cf = _require_nonempty(cashflows)
     if rate <= -1.0:
         raise ValueError(f"折现率必须 > -1，收到 {rate!r}")
     t = np.arange(len(cf))
@@ -92,6 +104,8 @@ def lcoe(
 
     energy = np.atleast_1d(np.asarray(energy_kwh_yearly, dtype=float)).ravel()
     n = len(energy)
+    if n == 0:
+        raise ValueError("发电量序列不能为空")
     opex = np.broadcast_to(np.asarray(opex_yearly, dtype=float), (n,)).astype(float)
     t = np.arange(1, n + 1)                     # t = 1..n，与现金流口径一致（capex=year0）
     disc = (1.0 + rate) ** t
@@ -104,8 +118,11 @@ def lcoe(
 
 
 def cumulative_cashflow(cashflows: ArrayLike) -> np.ndarray:
-    """逐年累计现金流（从 0 开始逐期累加）。"""
-    return np.cumsum(_as_float_array(cashflows))
+    """逐年累计现金流（从 0 开始逐期累加）。
+
+    空输入显式抛 ValueError（与 npv/payback 一致，见 CONTRACT.md §4）。
+    """
+    return np.cumsum(_require_nonempty(cashflows))
 
 
 def irr_bisection(
@@ -121,7 +138,7 @@ def irr_bisection(
     注意：pv-calc 现有实现用 ``numpy_financial.irr``（牛顿法，取首个解），
     与本函数在多解/边界项目上可能数值不同，故 pv-calc **不切换到本函数**。
     """
-    cf = _as_float_array(cashflows)
+    cf = _require_nonempty(cashflows)
     if np.all(cf >= 0) or np.all(cf <= 0):
         return float("nan")
 
