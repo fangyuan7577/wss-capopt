@@ -40,7 +40,7 @@
 
 ## 7. 环境与命令
 
-- 项目内 `.venv/`（Python 3.13）。测试：`.venv\Scripts\python.exe -m pytest -q`（当前 **162 passed + 1 skipped**；覆盖率约 **80%**，`--cov-fail-under=75`）
+- 项目内 `.venv/`（Python 3.13）。测试：`.venv\Scripts\python.exe -m pytest -q`（当前 **216 passed + 1 skipped**；覆盖率约 **84%**，`--cov-fail-under=75`）
 - 行宽 120；提交前 `ruff check src tests`
 - 版本号：`pyproject.toml` 的 `version` 与 `src/wss_capopt/__init__.py` 的 `__version__` **必须一致**
 
