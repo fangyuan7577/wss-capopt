@@ -12,7 +12,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | `1.0.1`（`pyproject.toml` / `__init__.__version__` / README 三处一致） |
+| 版本 | `1.1.0`（`pyproject.toml` / `__init__.__version__` / README 三处一致） |
 | 分支 | `main`（工作区应保持干净） |
 | 测试 | **214 用例（213 passed + 1 skipped）**，skip 为需网络（`WSS_ALLOW_NET=1`） |
 | 覆盖率 | **约 84%**（`--cov-fail-under=75` 在 CI 强制；`cli.py` 79%、`charts.py` 100%、`load.py` 87%） |
