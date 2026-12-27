@@ -10,8 +10,9 @@ cd wss-capopt
 python -m venv .venv
 .venv\Scripts\activate            # Windows；Linux/macOS: source .venv/bin/activate
 
-# 先安装本地依赖 powerpath-core（共享财务口径内核，不在 PyPI，与本仓库同级）
-pip install -e ../powerpath-core
+# 安装共享内核 powerpath-core（不在 PyPI，用 git 安装或本地 editable）
+pip install "powerpath-core @ git+https://github.com/fangyuan7577/powerpath-core@v0.1.0"
+# 本地开发时可改用：pip install -e ../powerpath-core
 
 # 安装（核心 / 完整优化 / 可视化 / 开发）
 pip install -e ".[full,viz,dev]"

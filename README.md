@@ -63,9 +63,11 @@ python -m venv .venv
 .venv\Scripts\activate          # Windows
 # source .venv/bin/activate     # Linux/macOS
 
-# 2) 先安装本地依赖 powerpath-core（共享财务口径内核，不在 PyPI）
-#    它与本仓库同级：<工作区>/powerpath-core
-pip install -e ../powerpath-core
+# 2) 安装共享内核 powerpath-core（不在 PyPI，用 git 安装或本地 editable）
+#    （a）推荐：按 tag 从 GitHub 安装
+pip install "powerpath-core @ git+https://github.com/fangyuan7577/powerpath-core@v0.1.0"
+#    （b）或本地开发时：与本仓库同级 <工作区>/powerpath-core
+# pip install -e ../powerpath-core
 
 # 3) 安装（核心 / 完整优化 / 可视化 / 开发）
 pip install -e ".[full,viz,dev]"
