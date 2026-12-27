@@ -5,6 +5,6 @@
 
 - 优先使用外部 `powerpath_core`（本地 editable 安装）
 - 缺失时 `economics/metrics.py` 回退到本副本
-- 同步：把上游 `finance.py` / `units.py` / `__init__.py` 原样复制过来，
+- 同步：把上游 `finance.py` / `units.py` / `__init__.py` / `LICENSE` 原样复制过来，**逐字节一致**，
   `tests/test_vendor_core.py` 校验两份逐值等价。
-  - 注：`__init__.py` 的 import 顺序经 ruff `I001` 自动排序，仅顺序差异，无语义差异。
+  - 唯一源 = `powerpath-core` v0.1.0（tag 所指提交）；**禁止在本仓单独改 vendor**。
