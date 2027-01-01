@@ -6,7 +6,7 @@
 ## 运行前提
 
 ```powershell
-cd D:\开发空间\wss-capopt
+cd D:\devspace\wss-capopt
 .\.venv\Scripts\python.exe examples\01_real_resource.py
 ```
 
